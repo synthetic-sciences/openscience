@@ -52,34 +52,7 @@ Use this skill when the user requests any of the following:
 
 ### Required Dependencies
 
-```bash
-# Core (required for all stages) — pin numpy<2 for rdkit-pypi compatibility
-pip install rdkit-pypi biopython "numpy<2" scipy
-
-# PDBQT conversion — OpenBabel provides reliable Gasteiger charge computation.
-# Recommended: install openbabel-wheel for best docking accuracy.
-pip install openbabel-wheel
-
-# Target preparation
-pip install biopython
-
-# Ligand preparation
-pip install rdkit-pypi
-
-# Docking -- Vina pathway
-# Note: meeko 0.7.x requires rdkit >= 2023.x. If using rdkit-pypi 2022.9.5,
-# install meeko 0.5.x instead: pip install "meeko<0.6"
-pip install meeko vina
-
-# Docking -- DiffDock pathway (optional, GPU recommended)
-# See https://github.com/gcorso/DiffDock for installation
-
-# Interaction analysis
-pip install prolif
-
-# Recommended extras
-pip install pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. Compatibility: use NumPy below 2 with `rdkit-pypi`. Meeko 0.7 requires RDKit 2023 or later; use Meeko below 0.6 with `rdkit-pypi` 2022.9.5. OpenBabel gives the most reliable charges for PDBQT conversion.
 
 ### Quick Verification
 
@@ -254,4 +227,4 @@ See `references/pocket_detection.md` for detailed guidance on interpreting detec
 - **RDKit embedding fails**: The SMILES may represent a molecule that is hard to embed in 3D. Try adding `--ph 7.0` or check SMILES validity.
 - **DiffDock not found**: DiffDock requires a separate installation with PyTorch Geometric. Fall back to `--method vina`.
 - **No pockets detected**: The protein may lack a clear cavity. Provide manual coordinates via `--center_x/y/z` in the docking step.
-- **ProLIF import error**: Install with `pip install prolif`. Requires RDKit and MDAnalysis.
+- **ProLIF import error**: Install with the official package. Requires RDKit and MDAnalysis.

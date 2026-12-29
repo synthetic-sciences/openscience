@@ -49,7 +49,6 @@ for frame_idx, masks in predictor.propagate_in_video():
 ### Setup
 
 ```bash
-pip install groundingdino-py
 pip install git+https://github.com/facebookresearch/segment-anything.git
 ```
 

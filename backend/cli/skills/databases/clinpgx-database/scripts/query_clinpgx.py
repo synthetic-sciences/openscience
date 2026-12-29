@@ -390,7 +390,7 @@ def export_to_dataframe(data: List[Dict], output_file: Optional[str] = None):
     try:
         import pandas as pd
     except ImportError:
-        print("pandas not installed. Install with: pip install pandas")
+        print("pandas not installed. Install the official package")
         return None
 
     df = pd.DataFrame(data)

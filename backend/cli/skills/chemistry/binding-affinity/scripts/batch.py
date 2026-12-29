@@ -27,12 +27,12 @@ try:
     from rdkit import Chem
     from rdkit.Chem import Descriptors
 except ImportError:
-    sys.exit("ERROR: RDKit is required. Install with: pip install rdkit-pypi")
+    sys.exit("ERROR: RDKit is required. Install the official package")
 
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 # Import prediction functions from predict.py in the same directory
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))

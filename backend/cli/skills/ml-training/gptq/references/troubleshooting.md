@@ -9,16 +9,12 @@ Common issues and solutions for GPTQ quantization and inference.
 # Check CUDA version
 nvcc --version
 python -c "import torch; print(torch.version.cuda)"
-
-# Install matching version
-pip install auto-gptq --extra-index-url https://huggingface.github.io/autogptq-index/whl/cu118/  # CUDA 11.8
 ```
+
+Install the AutoGPTQ build that matches this CUDA version. The official project documentation gives the correct package index.
 
 ### Build errors
 ```bash
-# Install build dependencies
-pip install auto-gptq --no-build-isolation
-
 # On Ubuntu
 sudo apt-get install python3-dev
 ```

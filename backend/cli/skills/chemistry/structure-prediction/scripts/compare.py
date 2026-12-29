@@ -22,7 +22,7 @@ try:
     import numpy as np
 except ImportError:
     print(
-        "ERROR: NumPy is not installed. Install with: pip install numpy",
+        "ERROR: NumPy is not installed. Install the official package",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -31,7 +31,7 @@ try:
     from Bio.PDB import PDBParser, Superimposer, is_aa
 except ImportError:
     print(
-        "ERROR: BioPython is not installed. Install with: pip install biopython",
+        "ERROR: BioPython is not installed. Install the official package",
         file=sys.stderr,
     )
     sys.exit(1)

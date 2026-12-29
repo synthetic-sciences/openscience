@@ -28,9 +28,7 @@ Polars is a lightning-fast DataFrame library for Python and Rust built on Apache
 ### Installation and Basic Usage
 
 Install Polars:
-```python
-uv pip install polars
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Basic DataFrame creation and operations:
 ```python

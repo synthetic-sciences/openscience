@@ -16,9 +16,6 @@ The uv package manager provides fast, reliable dependency resolution:
 ```bash
 # Initialize a new project
 uv init
-
-# Add denario with app support
-uv add "denario[app]"
 ```
 
 ### Method 2: Alternative Installation
@@ -29,9 +26,6 @@ Alternative installation using pip:
 # Create virtual environment (recommended)
 python3 -m venv denario_env
 source denario_env/bin/activate  # On Windows: denario_env\Scripts\activate
-
-# Install denario
-uv pip install "denario[app]"
 ```
 
 ### Method 3: Building from Source
@@ -163,9 +157,7 @@ venv\Scripts\activate
 ### Permission Errors
 
 Use `--user` flag or virtual environments:
-```bash
-uv pip install --user "denario[app]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Docker Port Conflicts
 
@@ -181,14 +173,10 @@ Create a fresh virtual environment to avoid dependency conflicts.
 ## Updating Denario
 
 ### uv
-```bash
-uv add --upgrade denario
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### pip
-```bash
-uv pip install --upgrade "denario[app]"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Docker
 ```bash

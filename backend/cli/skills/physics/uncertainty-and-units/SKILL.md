@@ -52,7 +52,6 @@ Verified 2026-07-26:
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
-uv pip install "pint==0.25.3" "uncertainties==3.2.3" "numpy==2.5.1" "scipy==1.18.0"
 ```
 
 `pint-pandas` and `pint-xarray` add unit-aware columns and arrays and are separate

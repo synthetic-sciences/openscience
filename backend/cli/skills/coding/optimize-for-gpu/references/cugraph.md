@@ -33,11 +33,7 @@ so benchmark the complete workload instead of promising a fixed speedup.
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-uv add --extra-index-url=https://pypi.nvidia.com "cugraph-cu12==26.6.*"    # Core cuGraph for CUDA 12.x
-uv add --extra-index-url=https://pypi.nvidia.com "nx-cugraph-cu12==26.6.*" # NetworkX backend
-# For CUDA 13.x, use the -cu13 packages: cugraph-cu13, nx-cugraph-cu13
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. Use the build that matches the installed CUDA version, from the NVIDIA package index (`https://pypi.nvidia.com`). PyPI has only stub packages.
 
 Unlike cuDF/cuML (whose wheels are now on PyPI directly), the cugraph and nx-cugraph packages on PyPI are stub sdists — keep the `pypi.nvidia.com` extra index for these.
 
@@ -488,9 +484,7 @@ cugraph-pyg provides native GPU-accelerated implementations of PyG's core interf
 - **FeatureStore**: GPU-resident feature storage for node/edge features
 - **Sampler/Loader**: GPU-accelerated neighborhood sampling with configurable fan-out
 
-```bash
-uv add --extra-index-url=https://pypi.nvidia.com "cugraph-pyg-cu12==26.6.*"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Key capabilities:**
 - Heterogeneous graph sampling (multiple node/edge types)
@@ -504,9 +498,7 @@ uv add --extra-index-url=https://pypi.nvidia.com "cugraph-pyg-cu12==26.6.*"
 
 WholeGraph provides distributed GPU memory management for large-scale GNN training through its **WholeMemory** abstraction.
 
-```bash
-uv add --extra-index-url=https://pypi.nvidia.com "pylibwholegraph-cu12==26.6.*"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Core concepts:**
 

@@ -24,9 +24,6 @@ Hypogenic provides automated hypothesis generation and testing using large langu
 Get started with Hypogenic in minutes:
 
 ```bash
-# Install the package
-uv pip install hypogenic
-
 # Clone example datasets
 git clone https://github.com/ChicagoHAI/HypoGeniC-datasets.git ./data
 
@@ -127,9 +124,7 @@ Mechanistically combine literature-only hypotheses with framework outputs.
 ## Installation
 
 Install via pip:
-```bash
-uv pip install hypogenic
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Optional dependencies:**
 - **Redis server** (port 6832): Enables caching of LLM responses to significantly reduce API costs during iterative hypothesis generation

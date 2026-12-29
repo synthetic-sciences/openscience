@@ -43,16 +43,7 @@ Fine-tune LLMs by training <1% of parameters using LoRA, QLoRA, and 25+ adapter 
 
 ### Installation
 
-```bash
-# Basic installation
-pip install peft
-
-# With quantization support (recommended)
-pip install peft bitsandbytes
-
-# Full stack
-pip install peft transformers accelerate bitsandbytes datasets
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### LoRA fine-tuning (standard)
 

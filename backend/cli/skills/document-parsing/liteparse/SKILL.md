@@ -1,7 +1,7 @@
 ---
 name: liteparse
 description: Use this skill when the user asks to parse, perform multi-format document conversion or spatially extract text from an unstructured file (PDF, DOCX, PPTX, XLSX, images, etc.) locally without cloud dependencies.
-compatibility: Requires Node 18+ and `@llamaindex/liteparse` installed globally via npm (`npm i -g @llamaindex/liteparse`)
+compatibility: Requires Node 18+ and `@llamaindex/liteparse` installed globally via npm
 license: MIT
 metadata:
   upstream: K-Dense-AI/scientific-agent-skills
@@ -26,7 +26,7 @@ When this skill is invoked, respond with:
 ```
 I'm ready to use LiteParse to parse files locally. Before we begin, please confirm that:
 
-- `@llamaindex/liteparse` is installed globally (`npm i -g @llamaindex/liteparse`)
+- `@llamaindex/liteparse` is installed globally
 - The `lit` CLI command is available in your terminal
 
 If both are set, please provide:
@@ -46,9 +46,7 @@ Then wait for the user's input.
 
 If `liteparse` is not yet installed, install it globally:
 
-```bash
-npm i -g @llamaindex/liteparse
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Verify installation:
 

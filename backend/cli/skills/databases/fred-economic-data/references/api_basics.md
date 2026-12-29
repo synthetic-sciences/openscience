@@ -197,9 +197,7 @@ print(data)
 
 Install required packages:
 
-```bash
-uv pip install requests pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Environment variable setup:
 ```bash

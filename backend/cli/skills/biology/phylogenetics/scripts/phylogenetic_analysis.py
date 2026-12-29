@@ -4,8 +4,8 @@ Phylogenetic Analysis Pipeline
 Complete workflow: MAFFT alignment → IQ-TREE tree → ETE3 visualization.
 
 Requirements:
-    conda install -c bioconda mafft iqtree
-    uv pip install ete3
+    install the official package
+    install the official package
 
 Usage:
     python phylogenetic_analysis.py sequences.fasta --type nt --threads 4
@@ -22,8 +22,8 @@ from pathlib import Path
 def check_dependencies():
     """Check that required tools are installed."""
     tools = {
-        "mafft": "conda install -c bioconda mafft",
-        "iqtree2": "conda install -c bioconda iqtree",
+        "mafft": "install the official package",
+        "iqtree2": "install the official package",
     }
     missing = []
     for tool, install_cmd in tools.items():
@@ -142,7 +142,7 @@ def visualize_tree(tree_file: str, output_png: str, outgroup: str = None) -> Non
         # TreeStyle and NodeStyle live in ete3's Qt-backed treeview module, so
         # this also fires when ete3 itself imported fine but PyQt5 is missing.
         print(f"ETE3 rendering unavailable ({exc}). Skipping visualization.")
-        print("  Install: uv pip install ete3 PyQt5")
+        print("  Install the official package")
         return
 
     t = Tree(tree_file)

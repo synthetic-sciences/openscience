@@ -47,12 +47,6 @@ conda config --env --set subdir osx-64
 # Create the conda environment
 conda create -n tiledb-vcf "python<3.10"
 conda activate tiledb-vcf
-
-# Mamba is a faster and more reliable alternative to conda
-conda install -c conda-forge mamba
-
-# Install TileDB-Py and TileDB-VCF, align with other useful libraries
-mamba install -y -c conda-forge -c bioconda -c tiledb tiledb-py tiledbvcf-py pandas pyarrow numpy
 ```
 
 **Alternative: Docker Images**
@@ -345,13 +339,7 @@ When your genomics workloads outgrow single-node processing, TileDB-Cloud provid
 ```
 
 **2. Install TileDB-Cloud Python Client**
-```bash
-# Base installation
-uv pip install tiledb-cloud
-
-# With genomics-specific functionality
-uv pip install tiledb-cloud[life-sciences]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **3. Configure Authentication**
 ```bash

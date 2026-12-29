@@ -32,21 +32,11 @@ Generate publication-quality protein analysis diagrams for structural biology, b
 
 ## Installation
 
-All scripts require Python 3.9+ and the following packages:
+All scripts require Python 3.9+.
 
-```bash
-# Core (required for most scripts)
-pip install biopython matplotlib numpy
+DSSP is a system program, not a PyPI package. Do not install the name `dssp` with pip.
 
-# For MSA visualization
-pip install pymsaviz
-
-# For secondary structure (DSSP)
-pip install dssp  # or install via: apt-get install dssp / conda install -c salilab dssp
-
-# Full installation
-pip install biopython matplotlib numpy pymsaviz
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

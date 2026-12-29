@@ -37,9 +37,7 @@ out = F.scaled_dot_product_attention(q, k, v)
 ```
 
 **flash-attn library (more features)**:
-```bash
-pip install flash-attn --no-build-isolation
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ```python
 from flash_attn import flash_attn_func
@@ -70,9 +68,7 @@ python -c "import torch; print(torch.__version__)"
 ```
 
 If <2.2, upgrade:
-```bash
-pip install --upgrade torch
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Step 2: Enable Flash Attention backend**
 
@@ -158,9 +154,6 @@ flash-attn Library Setup:
 **Step 1: Install flash-attn library**
 
 ```bash
-# NVIDIA GPUs (CUDA 12.0+)
-pip install flash-attn --no-build-isolation
-
 # Verify installation
 python -c "from flash_attn import flash_attn_func; print('Success')"
 ```
@@ -254,10 +247,7 @@ nvidia-smi --query-gpu=name --format=csv
 
 **Step 2: Install flash-attn with FP8 support**
 
-```bash
-pip install flash-attn --no-build-isolation
-# FP8 support included for H100
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Step 3: Convert inputs to FP8**
 
@@ -303,15 +293,10 @@ out = flash_attn_func(q_fp8, k_fp8, v_fp8)
 **Issue: ImportError: cannot import flash_attn**
 
 Install with no-build-isolation flag:
-```bash
-pip install flash-attn --no-build-isolation
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Or install CUDA toolkit first:
-```bash
-conda install cuda -c nvidia
-pip install flash-attn --no-build-isolation
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Issue: Slower than expected (no speedup)**
 

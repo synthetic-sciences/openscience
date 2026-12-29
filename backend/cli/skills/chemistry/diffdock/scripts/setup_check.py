@@ -120,7 +120,7 @@ def check_esm():
         return True
     except ImportError:
         print(f"  ⚠ ESM not installed (needed for protein sequence folding)")
-        print(f"    Install with: pip install fair-esm")
+        print(f"    Install the official package")
         return False
 
 

@@ -148,9 +148,7 @@ results = advanced_geo_search(search_terms)
 **GEOparse** is the primary Python library for accessing GEO data:
 
 **Installation:**
-```bash
-uv pip install GEOparse
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Basic Usage:**
 
@@ -650,22 +648,7 @@ print(meta_results)
 
 ### Python Libraries
 
-```bash
-# Primary GEO access library (recommended)
-uv pip install GEOparse
-
-# For E-utilities and programmatic NCBI access
-uv pip install biopython
-
-# For data analysis
-uv pip install pandas numpy scipy
-
-# For visualization
-uv pip install matplotlib seaborn
-
-# For statistical analysis
-uv pip install statsmodels scikit-learn
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Configuration
 

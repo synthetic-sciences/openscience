@@ -19,7 +19,7 @@ try:
     from rdkit.Chem import AllChem, MACCSkeys, rdFingerprintGenerator
     from rdkit import DataStructs
 except ImportError:
-    print("Error: RDKit not installed. Install with: conda install -c conda-forge rdkit")
+    print("Error: RDKit not installed. Install the official package")
     sys.exit(1)
 
 

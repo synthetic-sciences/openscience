@@ -51,9 +51,7 @@ If not set: add your Fireworks AI key in Customize → Models or export `FIREWOR
 
 ### Install
 
-```python
-pip install fireworks-ai openai
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Set API key
 

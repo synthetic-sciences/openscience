@@ -45,9 +45,7 @@ Distributed data processing library for ML and AI workloads.
 
 ### Installation
 
-```bash
-pip install -U 'ray[data]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Load and transform data
 

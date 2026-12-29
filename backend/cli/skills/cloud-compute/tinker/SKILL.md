@@ -55,11 +55,7 @@ Expert guidance for fine-tuning large language models using Tinker's managed clo
 
 ## Installation
 
-```bash
-pip install tinker tinker-cookbook
-# TINKER_API_KEY must be set — connect Tinker in the OpenScience dashboard to sync your API key.
-# Verify: [ -n "$TINKER_API_KEY" ] && echo "set" || echo "not set"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ---
 

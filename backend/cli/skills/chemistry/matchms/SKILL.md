@@ -187,14 +187,10 @@ Consult `references/workflows.md` for detailed examples.
 
 ## Installation
 
-```bash
-uv pip install matchms
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For molecular structure processing (SMILES, InChI):
-```bash
-uv pip install matchms[chemistry]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Reference Documentation
 

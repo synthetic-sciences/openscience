@@ -15,6 +15,8 @@ metadata:
 
 # Neuropixels Data Analysis
 
+> **Do not install `neuropixels-analysis` from PyPI.** That name is a third-party placeholder, not this toolkit. The `npa` calls show the intended workflow only. Use the SpikeInterface equivalents or the scripts in this skill.
+
 ## Overview
 
 Comprehensive toolkit for analyzing Neuropixels high-density neural recordings using current best practices from SpikeInterface, Allen Institute, and International Brain Laboratory (IBL). Supports the full workflow from raw data to publication-ready curated units.
@@ -303,24 +305,7 @@ Comprehensive visualization guide for publication-quality figures.
 
 ## Installation
 
-```bash
-# Core packages
-pip install spikeinterface[full] probeinterface neo
-
-# Spike sorters
-pip install kilosort          # Kilosort4 (GPU required)
-pip install spykingcircus     # SpykingCircus2 (CPU)
-pip install mountainsort5     # Mountainsort5 (CPU)
-
-# Our toolkit
-pip install neuropixels-analysis
-
-# Optional: AI curation
-pip install anthropic
-
-# Optional: IBL tools
-pip install ibl-neuropixel ibllib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Project Structure
 

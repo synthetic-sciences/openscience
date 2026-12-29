@@ -27,9 +27,6 @@ Megatron-Core trains LLMs from 2B to 462B parameters with up to 47% Model FLOP U
 ```bash
 # Docker (recommended)
 docker run --gpus all -it --rm nvcr.io/nvidia/pytorch:25.04-py3
-
-# Or pip
-pip install megatron-core
 ```
 
 **Simple distributed training**:

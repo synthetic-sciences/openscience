@@ -63,9 +63,7 @@ Perform computational analysis on gene lists and expression data.
 Python client library that wraps Reactome API calls for easier programmatic access.
 
 **Installation:**
-```bash
-uv pip install reactome2py
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Note:** The reactome2py package (version 3.0.0, released January 2021) is functional but not actively maintained. For the most up-to-date functionality, consider using direct REST API calls.
 

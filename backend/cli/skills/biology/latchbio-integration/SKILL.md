@@ -56,9 +56,6 @@ The Latch platform provides four main areas of functionality:
 ### Installation and Setup
 
 ```bash
-# Install Latch SDK
-python3 -m uv pip install latch
-
 # Login to Latch
 latch login
 

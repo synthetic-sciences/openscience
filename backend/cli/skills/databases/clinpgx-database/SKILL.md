@@ -40,9 +40,7 @@ This skill should be used when:
 
 The ClinPGx REST API provides programmatic access to all database resources. Basic setup:
 
-```bash
-uv pip install requests
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### API Endpoint
 

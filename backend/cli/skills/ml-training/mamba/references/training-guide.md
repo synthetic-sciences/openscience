@@ -5,12 +5,6 @@
 ### Setup Environment
 
 ```bash
-# Install dependencies
-pip install torch>=1.12.0 --extra-index-url https://download.pytorch.org/whl/cu116
-pip install packaging ninja
-pip install causal-conv1d>=1.1.0
-pip install mamba-ssm
-
 # Verify CUDA
 python -c "import torch; print(torch.cuda.is_available())"
 ```

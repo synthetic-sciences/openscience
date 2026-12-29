@@ -27,7 +27,7 @@ except ImportError:
 try:
     import requests
 except ImportError:
-    print("Error: requests required. Install with: pip install requests", file=sys.stderr)
+    print("Error: requests required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 

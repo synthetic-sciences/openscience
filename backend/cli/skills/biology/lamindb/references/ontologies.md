@@ -29,9 +29,6 @@ LaminDB provides access to multiple curated ontology sources:
 ## Installation and Import
 
 ```python
-# Install bionty (included with lamindb)
-pip install lamindb
-
 # Import
 import lamindb as ln
 import bionty as bt

@@ -193,13 +193,7 @@ Robust statistical functions including sigma clipping and outlier rejection.
 
 ## Installation
 
-```bash
-# Install astropy
-uv pip install astropy
-
-# With optional dependencies for full functionality
-uv pip install astropy[all]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Common Workflows
 

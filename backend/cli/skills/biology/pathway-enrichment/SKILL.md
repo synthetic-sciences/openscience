@@ -51,12 +51,7 @@ When in doubt: a thresholded list → ORA; a ranked table with scores → GSEA. 
 
 ## Setup
 
-```bash
-uv pip install gseapy gprofiler-official
-# gseapy pulls pandas, numpy, scipy, matplotlib. Network access is needed for
-# Enrichr, g:Profiler, and MSigDB downloads. For fully offline ORA, use a local
-# GMT file with gp.enrich() (see references/gseapy.md).
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Verify and list available gene-set libraries (names change over time — never hardcode blindly):
 

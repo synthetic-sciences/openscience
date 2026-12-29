@@ -134,10 +134,7 @@ Similarly, the 2nd graph (above) plots loss from the same runs, this time plotte
 
 {% code overflow="wrap" %}
 
-```bash
-pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth
-pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth_zoo
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 {% endcode %}
 

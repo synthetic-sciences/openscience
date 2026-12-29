@@ -17,7 +17,6 @@ nf-test is the standard test framework for Nextflow. nf-core requires nf-test co
 
 ```bash
 # install (one of)
-conda install -c bioconda nf-test
 curl -fsSL https://get.nf-test.com | bash
 
 nf-test init        # creates nf-test.config + tests/ scaffolding in a project

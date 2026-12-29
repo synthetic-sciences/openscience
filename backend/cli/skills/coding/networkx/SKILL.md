@@ -270,10 +270,6 @@ Ensure NetworkX is installed:
 # Check if installed
 import networkx as nx
 print(nx.__version__)
-
-# Install if needed (via bash)
-# uv pip install networkx
-# uv pip install networkx[default]  # With optional dependencies
 ```
 
 ### Common Workflow Pattern

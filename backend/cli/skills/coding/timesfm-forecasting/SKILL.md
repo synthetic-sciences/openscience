@@ -126,26 +126,11 @@ python scripts/check_system.py
 
 ### Step 2: Install TimesFM
 
-```bash
-# Using uv (recommended by this repo)
-uv pip install timesfm[torch]
-
-# For JAX/Flax backend (faster on TPU/GPU)
-uv pip install timesfm[flax]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Step 3: Install PyTorch for Your Hardware
 
-```bash
-# CUDA 12.1 (NVIDIA GPU)
-uv pip install torch>=2.0.0 --index-url https://download.pytorch.org/whl/cu121
-
-# CPU only
-uv pip install torch>=2.0.0 --index-url https://download.pytorch.org/whl/cpu
-
-# Apple Silicon (MPS)
-uv pip install torch>=2.0.0  # MPS support is built-in
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Step 4: Verify Installation
 
@@ -212,7 +197,6 @@ for i, col in enumerate(df.columns):
 TimesFM 2.5+ supports exogenous variables through `forecast_with_covariates()`. Requires `timesfm[xreg]`.
 
 ```python
-# Requires: uv pip install timesfm[xreg]
 point, quantiles = model.forecast_with_covariates(
     inputs=inputs,
     dynamic_numerical_covariates={"price": price_arrays},
@@ -265,7 +249,6 @@ is_critical = anomalies  # outside 90% CI
 > See `examples/anomaly-detection/` for a complete example with visualization.
 
 ```python
-# Requires: uv pip install timesfm[xreg]
 point, quantiles = model.forecast_with_covariates(
     inputs=inputs,
     dynamic_numerical_covariates={"temperature": temp_arrays},

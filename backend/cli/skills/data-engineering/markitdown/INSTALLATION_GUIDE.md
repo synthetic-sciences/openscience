@@ -10,9 +10,7 @@
 
 ### Install All Features (Recommended)
 
-```bash
-pip install 'markitdown[all]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 This installs support for all file formats and features.
 
@@ -20,16 +18,7 @@ This installs support for all file formats and features.
 
 If you only need certain file formats, you can install specific dependencies:
 
-```bash
-# PDF support only
-pip install 'markitdown[pdf]'
-
-# Office documents
-pip install 'markitdown[docx,pptx,xlsx]'
-
-# Multiple formats
-pip install 'markitdown[pdf,docx,pptx,xlsx,audio-transcription]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Install from Source
 
@@ -43,16 +32,16 @@ pip install -e 'packages/markitdown[all]'
 
 | Feature | Installation | Use Case |
 |---------|--------------|----------|
-| All formats | `pip install 'markitdown[all]'` | Everything |
-| PDF | `pip install 'markitdown[pdf]'` | PDF documents |
-| Word | `pip install 'markitdown[docx]'` | DOCX files |
-| PowerPoint | `pip install 'markitdown[pptx]'` | PPTX files |
-| Excel (new) | `pip install 'markitdown[xlsx]'` | XLSX files |
-| Excel (old) | `pip install 'markitdown[xls]'` | XLS files |
-| Outlook | `pip install 'markitdown[outlook]'` | MSG files |
-| Azure DI | `pip install 'markitdown[az-doc-intel]'` | Enhanced PDF |
-| Audio | `pip install 'markitdown[audio-transcription]'` | WAV/MP3 |
-| YouTube | `pip install 'markitdown[youtube-transcription]'` | YouTube videos |
+| All formats | the official package | Everything |
+| PDF | the official package | PDF documents |
+| Word | the official package | DOCX files |
+| PowerPoint | the official package | PPTX files |
+| Excel (new) | the official package | XLSX files |
+| Excel (old) | the official package | XLS files |
+| Outlook | the official package | MSG files |
+| Azure DI | the official package | Enhanced PDF |
+| Audio | the official package | WAV/MP3 |
+| YouTube | the official package | YouTube videos |
 
 ## System Dependencies
 
@@ -111,9 +100,6 @@ source markitdown-env/bin/activate
 
 # Activate (Windows)
 markitdown-env\Scripts\activate
-
-# Install
-pip install 'markitdown[all]'
 ```
 
 ### Using conda
@@ -124,9 +110,6 @@ conda create -n markitdown python=3.12
 
 # Activate
 conda activate markitdown
-
-# Install
-pip install 'markitdown[all]'
 ```
 
 ### Using uv
@@ -137,9 +120,6 @@ uv venv --python=3.12 .venv
 
 # Activate
 source .venv/bin/activate
-
-# Install
-uv pip install 'markitdown[all]'
 ```
 
 ## AI Enhancement Setup (Optional)
@@ -151,9 +131,6 @@ For AI-powered image descriptions using OpenRouter:
 OpenRouter provides unified access to multiple AI models (GPT-4, Claude, Gemini, etc.) through a single API.
 
 ```bash
-# Install OpenAI SDK (required, already included with markitdown)
-pip install openai
-
 # Get API key from https://openrouter.ai/keys
 
 # Set API key
@@ -214,9 +191,7 @@ ModuleNotFoundError: No module named 'markitdown'
 ```
 
 **Solution**: Ensure you're in the correct virtual environment and markitdown is installed:
-```bash
-pip install 'markitdown[all]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Missing Feature
 ```
@@ -224,9 +199,7 @@ Error: PDF conversion not supported
 ```
 
 **Solution**: Install the specific feature:
-```bash
-pip install 'markitdown[pdf]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### OCR Not Working
 
@@ -235,16 +208,11 @@ pip install 'markitdown[pdf]'
 ### Permission Errors
 
 **Solution**: Use virtual environment or install with `--user` flag:
-```bash
-pip install --user 'markitdown[all]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Upgrading
 
 ```bash
-# Upgrade to latest version
-pip install --upgrade 'markitdown[all]'
-
 # Check version
 pip show markitdown
 ```

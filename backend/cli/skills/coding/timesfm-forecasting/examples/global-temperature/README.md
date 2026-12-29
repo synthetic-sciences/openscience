@@ -134,9 +134,6 @@ TimesFM forecasts a mean temperature anomaly of **1.19°C** for 2025, slightly b
 ### How to Reproduce
 
 ```bash
-# Install dependencies
-uv pip install "timesfm[torch]" matplotlib pandas numpy
-
 # Run the complete example
 cd skills/timesfm-forecasting/examples/global-temperature
 ./run_example.sh

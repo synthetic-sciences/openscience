@@ -19,27 +19,10 @@ Cirq is Google Quantum AI's open-source framework for designing, simulating, and
 
 ## Installation
 
-```bash
-uv pip install cirq
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For hardware integration:
-```bash
-# Google Quantum Engine
-uv pip install cirq-google
-
-# IonQ
-uv pip install cirq-ionq
-
-# AQT (Alpine Quantum Technologies)
-uv pip install cirq-aqt
-
-# Pasqal
-uv pip install cirq-pasqal
-
-# Azure Quantum
-uv pip install azure-quantum cirq
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

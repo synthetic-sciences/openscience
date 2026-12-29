@@ -7,10 +7,7 @@ Lightning integrates seamlessly with popular hyperparameter tuning libraries.
 ### 1. Ray Tune Integration
 
 **Installation**:
-```bash
-pip install ray[tune]
-pip install lightning
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Basic Ray Tune example**:
 
@@ -98,10 +95,7 @@ analysis = tune.run(
 ### 2. Optuna Integration
 
 **Installation**:
-```bash
-pip install optuna
-pip install optuna-integration
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Optuna example**:
 
@@ -175,9 +169,7 @@ study.optimize(objective, n_trials=50)
 ### 3. Weights & Biases (WandB) Sweeps
 
 **Installation**:
-```bash
-pip install wandb
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **WandB sweep config** (`sweep.yaml`):
 ```yaml
@@ -247,9 +239,7 @@ wandb agent your-entity/your-project/abc123
 ### 4. Hyperopt Integration
 
 **Installation**:
-```bash
-pip install hyperopt
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Hyperopt example**:
 

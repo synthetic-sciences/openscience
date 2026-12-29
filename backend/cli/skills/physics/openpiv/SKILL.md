@@ -3,7 +3,7 @@ name: openpiv
 description: Particle Image Velocimetry (PIV) analysis with OpenPIV. Use when extracting velocity fields from PIV image pairs, analyzing fluid dynamics or flow visualization experiments, cross-correlating interrogation windows, validating and replacing spurious PIV vectors, or computing vorticity, strain rate, and turbulence statistics from measured velocity fields.
 category: physics
 license: BSD-3-Clause
-compatibility: Requires Python 3.10+ with openpiv installed (uv pip install openpiv). numpy, scipy, scikit-image, and matplotlib arrive as dependencies. No network access needed after install.
+compatibility: Requires Python 3.10+ with openpiv installed (the official package). numpy, scipy, scikit-image, and matplotlib arrive as dependencies. No network access needed after install.
 allowed-tools: Read Write Edit Bash
 metadata:
   upstream: K-Dense-AI/scientific-agent-skills
@@ -39,13 +39,7 @@ skill instead.
 
 Install OpenPIV:
 
-```bash
-uv pip install openpiv
-
-# Pin it when the analysis needs to be reproducible -- this is the version every
-# snippet below was checked against.
-uv pip install "openpiv==0.25.4"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. The examples were checked with OpenPIV 0.25.4. Pin that version when the analysis must be reproducible.
 
 Run PIV analysis on an image pair:
 

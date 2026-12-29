@@ -297,9 +297,6 @@ gs://public-datasets-deepmind-alphafold-v4/
 ### Installing gsutil
 
 ```bash
-# Using pip
-pip install gsutil
-
 # Or install Google Cloud SDK
 curl https://sdk.cloud.google.com | bash
 ```

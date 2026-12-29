@@ -66,10 +66,6 @@ def prepare_dataset(audio_dir, output_dir, metadata_file):
 ### Fine-tuning with dora
 
 ```bash
-# AudioCraft uses dora for experiment management
-# Install dora
-pip install dora-search
-
 # Clone AudioCraft
 git clone https://github.com/facebookresearch/audiocraft.git
 cd audiocraft

@@ -94,7 +94,7 @@ class PresentationValidator:
     def _validate_pdf(self):
         """Validate PDF presentation."""
         if not HAS_PYPDF2:
-            self.warnings.append("PyPDF2 not installed. Install with: pip install PyPDF2")
+            self.warnings.append("PyPDF2 not installed. Install the official package")
             return
 
         try:
@@ -137,7 +137,7 @@ class PresentationValidator:
     def _validate_pptx(self):
         """Validate PowerPoint presentation."""
         if not HAS_PPTX:
-            self.warnings.append("python-pptx not installed. Install with: pip install python-pptx")
+            self.warnings.append("python-pptx not installed. Install the official package")
             return
 
         try:

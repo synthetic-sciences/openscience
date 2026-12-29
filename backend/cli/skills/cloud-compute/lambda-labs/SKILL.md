@@ -6,7 +6,6 @@ version: 2.0.0
 author: Synthetic Sciences
 license: MIT
 tags: [Infrastructure, GPU Cloud, Lambda, Cloud API, SSH]
-dependencies: [curl, ssh]
 metadata:
   upstream: Orchestra-Research/AI-Research-SKILLs
   upstream-url: https://github.com/Orchestra-Research/AI-Research-SKILLs

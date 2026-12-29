@@ -188,7 +188,7 @@ result = solve(simulation)
 ### Turf.js (Browser/Node)
 
 ```javascript
-// npm install @turf/turf
+// Needs the official Turf.js package
 const turf = require('@turf/turf');
 
 // Create features

@@ -78,13 +78,6 @@ Both paths converge on a **gene-level counts matrix**, after which the workflow 
 ## Setup
 
 ```bash
-# This skill's glue (bridge + handoffs) — Python
-uv pip install pytximport pandas
-
-# Downstream skills install their own deps:
-#   pydeseq2 skill           -> uv pip install pydeseq2
-#   pathway-enrichment skill -> uv pip install gseapy gprofiler-official
-
 # Path A (nf-core): only Nextflow + a container engine are needed — see the `nextflow` skill.
 
 # Path B (standalone tools): install via bioconda. Pin versions for reproducibility.

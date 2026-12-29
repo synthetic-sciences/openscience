@@ -20,7 +20,7 @@ try:
     from rdkit import Chem
     from rdkit.Chem import AllChem, Draw, rdMolDraw2D, Descriptors
 except ImportError:
-    print("Error: RDKit is required. Install with: pip install rdkit-pypi", file=sys.stderr)
+    print("Error: RDKit is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:
@@ -31,7 +31,7 @@ try:
     from matplotlib.patches import FancyBboxPatch
     from matplotlib.lines import Line2D
 except ImportError:
-    print("Error: matplotlib is required. Install with: pip install matplotlib", file=sys.stderr)
+    print("Error: matplotlib is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:
@@ -39,7 +39,7 @@ try:
     from Bio.PDB.Polypeptide import is_aa
     import numpy as np
 except ImportError:
-    print("Error: BioPython and NumPy are required. Install with: pip install biopython numpy", file=sys.stderr)
+    print("Error: BioPython and NumPy are required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:

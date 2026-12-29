@@ -43,9 +43,7 @@ noncommercial research and check both licences before redistributing outputs.
 
 ## Installation
 
-```bash
-uv pip install deepspotm==1.0.0
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Version 1.0.0 targets Python 3.10 to 3.13 and pulls in PyTorch. Install the PyTorch build
 that matches your CUDA version first if you want GPU inference.
@@ -111,7 +109,7 @@ an `ImportError` into a message that names every step:
 
 ```python
 DEEPSPOTM_HELP = (
-    "DeepSpot-M is unavailable. Install it with `uv pip install deepspotm==1.0.0`, request "
+    "DeepSpot-M is unavailable. Install version 1.0.0 from its official source, request "
     "access to the gated weights at https://huggingface.co/ratschlab/DeepSpotM, then "
     "authenticate with `huggingface-cli login`."
 )

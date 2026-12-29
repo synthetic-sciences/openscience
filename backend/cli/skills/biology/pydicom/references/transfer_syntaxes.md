@@ -275,36 +275,19 @@ ds.compress(pydicom.uid.JPEGLSLossless, encoding_plugin='pylibjpeg')
 Different transfer syntaxes require different Python packages:
 
 ### JPEG Baseline/Extended
-```bash
-pip install pylibjpeg pylibjpeg-libjpeg
-# Or
-pip install pillow
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### JPEG Lossless/JPEG-LS
-```bash
-pip install pylibjpeg pylibjpeg-libjpeg
-# Or
-pip install python-gdcm
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### JPEG 2000
-```bash
-pip install pylibjpeg pylibjpeg-openjpeg
-# Or
-pip install python-gdcm
-# Or
-pip install pillow
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### RLE
 No additional packages needed - built into pydicom
 
 ### Comprehensive Installation
-```bash
-# Install all common handlers
-pip install pylibjpeg pylibjpeg-libjpeg pylibjpeg-openjpeg python-gdcm
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Checking Available Handlers
 

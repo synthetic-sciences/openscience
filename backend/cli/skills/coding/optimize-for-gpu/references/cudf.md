@@ -30,10 +30,7 @@ cuDF is a GPU DataFrame library that provides a pandas-like API for loading, joi
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-uv add "cudf-cu12==26.6.*"    # For CUDA 12.x
-uv add "cudf-cu13==26.6.*"    # For CUDA 13.x
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 cuDF wheels are now published directly to PyPI — the `--extra-index-url=https://pypi.nvidia.com` extra index is no longer required. Requires Python >= 3.11.
 

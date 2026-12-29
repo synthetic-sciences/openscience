@@ -38,9 +38,7 @@ Based on:
 
 ## Installation
 
-```bash
-pip install rdkit-pypi requests pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

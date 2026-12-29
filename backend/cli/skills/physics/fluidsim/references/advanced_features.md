@@ -124,9 +124,7 @@ sim.time_stepping.start()
 ### Running MPI Simulations
 
 Install with MPI support:
-```bash
-uv pip install "fluidsim[fft,mpi]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Run with MPI:
 ```bash

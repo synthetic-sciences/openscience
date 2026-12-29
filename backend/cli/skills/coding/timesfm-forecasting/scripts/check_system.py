@@ -371,7 +371,7 @@ def check_package(pkg_name: str, import_name: str | None = None) -> CheckResult:
         return CheckResult(
             name=pkg_name,
             status="warn",
-            detail=f"{pkg_name} is not installed. Run: uv pip install {pkg_name}",
+            detail=f"{pkg_name} is not installed. Install the official package",
             value="Not installed",
         )
 

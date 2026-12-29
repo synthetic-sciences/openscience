@@ -19,32 +19,11 @@ GeoPandas extends pandas to enable spatial operations on geometric types. It com
 
 ## Installation
 
-```bash
-uv pip install geopandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Optional Dependencies
 
-```bash
-# For interactive maps
-uv pip install folium
-
-# For classification schemes in mapping
-uv pip install mapclassify
-
-# For faster I/O operations (2-4x speedup)
-uv pip install pyarrow
-
-# For PostGIS database support
-uv pip install psycopg2
-uv pip install geoalchemy2
-
-# For basemaps
-uv pip install contextily
-
-# For cartographic projections
-uv pip install cartopy
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

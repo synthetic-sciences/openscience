@@ -45,9 +45,7 @@ Trigger phrases: "predict structure", "fold protein", "run ESMFold", "structure 
 
 ## Installation
 
-```bash
-pip install fair-esm torch biopython
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Requirements:**
 - Python 3.8+

@@ -6,9 +6,7 @@ Qiskit provides comprehensive visualization tools for quantum circuits, measurem
 
 Install visualization dependencies:
 
-```bash
-uv pip install "qiskit[visualization]" matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Circuit Visualization
 
@@ -388,9 +386,7 @@ qc.draw('mpl', style='bw')  # Black and white
 ### Common Issues
 
 **Issue**: "No module named 'matplotlib'"
-```bash
-uv pip install matplotlib
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Issue**: Circuit too large to display
 ```python
@@ -409,7 +405,4 @@ fig.savefig('large_circuit.png', dpi=150, bbox_inches='tight')
 ```
 
 **Issue**: LaTeX visualization not working
-```bash
-# Install LaTeX support
-uv pip install pylatexenc
-```
+Install the packages that this section uses, from their confirmed official names.

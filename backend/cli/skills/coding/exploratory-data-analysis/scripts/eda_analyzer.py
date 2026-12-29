@@ -371,7 +371,7 @@ def analyze_bioinformatics(filepath, extension):
             }
 
     except ImportError as e:
-        results['error'] = f"Required library not installed (try: pip install biopython): {e}"
+        results['error'] = f"Required library not installed (try: install the official package): {e}"
     except Exception as e:
         results['error'] = f"Analysis error: {e}"
 
@@ -411,7 +411,7 @@ def analyze_imaging(filepath, extension):
                     results['page_count'] = frame_count
 
     except ImportError as e:
-        results['error'] = f"Required library not installed (try: pip install pillow): {e}"
+        results['error'] = f"Required library not installed (try: install the official package): {e}"
     except Exception as e:
         results['error'] = f"Analysis error: {e}"
 

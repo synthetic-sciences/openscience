@@ -24,9 +24,7 @@ metadata:
 LitGPT provides 20+ pretrained LLM implementations with clean, readable code and production-ready training workflows.
 
 **Installation**:
-```bash
-pip install 'litgpt[extra]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Load and use any model**:
 ```python

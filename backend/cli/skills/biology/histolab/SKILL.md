@@ -21,9 +21,7 @@ Histolab is a Python library for processing whole slide images (WSI) in digital 
 
 ## Installation
 
-```bash
-uv pip install histolab
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

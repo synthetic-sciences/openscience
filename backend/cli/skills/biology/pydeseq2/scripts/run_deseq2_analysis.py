@@ -28,7 +28,7 @@ try:
     from pydeseq2.dds import DeseqDataSet
     from pydeseq2.ds import DeseqStats
 except ImportError:
-    print("Error: pydeseq2 not installed. Install with: pip install pydeseq2")
+    print("Error: pydeseq2 not installed. Install the official package")
     sys.exit(1)
 
 

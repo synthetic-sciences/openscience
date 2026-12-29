@@ -35,9 +35,6 @@ Use Speculative Decoding when you need to:
 ## Installation
 
 ```bash
-# Standard speculative decoding (transformers)
-pip install transformers accelerate
-
 # Medusa (multiple decoding heads)
 git clone https://github.com/FasterDecoding/Medusa
 cd Medusa
@@ -47,9 +44,6 @@ pip install -e .
 git clone https://github.com/hao-ai-lab/LookaheadDecoding
 cd LookaheadDecoding
 pip install -e .
-
-# Optional: vLLM with speculative decoding
-pip install vllm
 ```
 
 ## Quick Start

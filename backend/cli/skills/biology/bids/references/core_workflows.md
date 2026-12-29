@@ -158,9 +158,6 @@ print(bids_file.get_entities())
 The `bids-validator-deno` PyPI package bundles the Deno-based validator as a standalone CLI:
 
 ```bash
-# Install
-uv pip install bids-validator-deno
-
 # Validate a dataset
 bids-validator /path/to/bids_dataset
 
@@ -182,7 +179,7 @@ deno run -A npm:bids-validator /path/to/bids_dataset
 
 #### Legacy Node.js validator
 
-The older Node.js-based validator (`npm install -g bids-validator`) is deprecated in favor of the Deno-based version. The Deno version is the reference implementation for BIDS Specification v1.9+.
+The older Node.js-based validator (the official package) is deprecated in favor of the Deno-based version. The Deno version is the reference implementation for BIDS Specification v1.9+.
 
 #### Using .bidsignore
 

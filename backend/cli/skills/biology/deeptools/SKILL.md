@@ -75,9 +75,7 @@ See `assets/quick_reference.md` for frequently used commands and parameters.
 
 ## Installation
 
-```bash
-uv pip install deeptools
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

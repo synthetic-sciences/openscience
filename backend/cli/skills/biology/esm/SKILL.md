@@ -245,22 +245,15 @@ See `references/forge-api.md` for detailed Forge API documentation, authenticati
 
 **Basic installation:**
 
-```bash
-uv pip install esm
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **With Flash Attention (recommended for faster inference):**
 
-```bash
-uv pip install esm
-uv pip install flash-attn --no-build-isolation
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **For Forge API access:**
 
-```bash
-uv pip install esm  # SDK includes Forge client
-```
+Install the packages that this section uses, from their confirmed official names.
 
 No additional dependencies needed. Obtain Forge API token at https://forge.evolutionaryscale.ai
 

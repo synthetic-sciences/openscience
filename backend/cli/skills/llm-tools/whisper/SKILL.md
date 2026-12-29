@@ -46,15 +46,7 @@ OpenAI's multilingual speech recognition model.
 
 ### Installation
 
-```bash
-# Requires Python 3.8-3.11
-pip install -U openai-whisper
-
-# Requires ffmpeg
-# macOS: brew install ffmpeg
-# Ubuntu: sudo apt install ffmpeg
-# Windows: choco install ffmpeg
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. Whisper requires Python 3.8 to 3.11 and the ffmpeg system program.
 
 ### Basic transcription
 
@@ -199,9 +191,6 @@ for audio_file in audio_files:
 ## Real-time transcription
 
 ```python
-# For streaming audio, use faster-whisper
-# pip install faster-whisper
-
 from faster_whisper import WhisperModel
 
 model = WhisperModel("base", device="cuda", compute_type="float16")

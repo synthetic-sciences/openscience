@@ -40,14 +40,10 @@ This skill should be used when:
 ## Installation and Setup
 
 Install the Census API:
-```bash
-uv pip install cellxgene-census
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For machine learning workflows, install additional dependencies:
-```bash
-uv pip install cellxgene-census[experimental]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Core Workflow Patterns
 

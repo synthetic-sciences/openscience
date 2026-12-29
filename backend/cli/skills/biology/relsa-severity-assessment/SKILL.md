@@ -57,9 +57,7 @@ For general forecasting of a time series that is not a severity score, use
 
 ## Installation
 
-```bash
-uv pip install "numpy>=1.26" "pandas>=2.0" "scipy>=1.11" "statsmodels>=0.14" matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 `relsa_score.py` and `kde_thresholds.py` need only numpy/pandas/scipy; statsmodels is required
 for forecasting and matplotlib only for figures.

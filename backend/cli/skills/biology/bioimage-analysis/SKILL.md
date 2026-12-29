@@ -29,9 +29,7 @@ Bioimage Analysis provides computational tools for processing and quantifying mi
 
 ## Installation
 
-```bash
-uv pip install cellpose scikit-image opencv-python trackpy tifffile aicsimageio numpy pandas matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

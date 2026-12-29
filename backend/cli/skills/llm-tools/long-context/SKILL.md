@@ -35,17 +35,7 @@ Use Long Context techniques when you need to:
 
 ## Installation
 
-```bash
-# HuggingFace Transformers (includes RoPE, YaRN support)
-pip install transformers torch
-
-# For custom implementations
-pip install einops  # Tensor operations
-pip install rotary-embedding-torch  # Standalone RoPE
-
-# Optional: FlashAttention for efficiency
-pip install flash-attn --no-build-isolation
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

@@ -62,7 +62,7 @@ class PDFToImagesConverter:
         else:
             raise RuntimeError(
                 "PyMuPDF not installed. Install it with:\n"
-                "  pip install pymupdf\n\n"
+                "  install the official package\n\n"
                 "PyMuPDF is a self-contained library - no external dependencies needed."
             )
 
@@ -132,7 +132,7 @@ Resolution:
 
 Requirements:
   Install PyMuPDF (no external dependencies needed):
-    pip install pymupdf
+    install the official package
         """,
     )
 

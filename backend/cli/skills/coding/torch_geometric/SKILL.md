@@ -38,14 +38,10 @@ This skill should be used when working with:
 
 ### Installation
 
-```bash
-uv pip install torch_geometric
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For additional dependencies (sparse operations, clustering):
-```bash
-uv pip install pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f https://data.pyg.org/whl/torch-${TORCH}+${CUDA}.html
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Basic Graph Creation
 

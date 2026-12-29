@@ -24,7 +24,7 @@ python build_counts_matrix.py --from star \
 python build_counts_matrix.py --from featurecounts \
     --counts-file counts/featurecounts.txt --output-dir counts/
 
-Requires: pandas. Salmon mode also needs pytximport (uv pip install pytximport).
+Requires: pandas. Salmon mode also needs pytximport (install the official package).
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def build_from_salmon(quant_dir: Path, tx2gene: Path) -> pd.DataFrame:
     try:
         from pytximport import tximport
     except ImportError:
-        sys.exit("Salmon mode needs pytximport. Install with: uv pip install pytximport")
+        sys.exit("Salmon mode needs pytximport. Install the official package")
 
     if tx2gene is None:
         sys.exit("--tx2gene is required for --from salmon (columns: transcript_id, gene_id)")

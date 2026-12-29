@@ -184,10 +184,7 @@ trainer:
 **Solutions**:
 
 1. **Use compatible vLLM version**:
-```bash
-pip install vllm>=0.8.2,<=0.12.0
-# Avoid vLLM 0.7.x (known bugs)
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 2. **For vLLM 0.8.x issues**:
 ```yaml

@@ -57,7 +57,7 @@ FROM nvidia/cuda:12.1.0-devel-ubuntu22.04
 RUN apt-get update && apt-get install -y python3.10 python3-pip git
 
 # Install SGLang
-RUN pip3 install "sglang[all]" flashinfer -i https://flashinfer.ai/whl/cu121/torch2.4/
+RUN pip3 install "sglang[all]"
 
 # Copy model (or download at runtime)
 WORKDIR /app

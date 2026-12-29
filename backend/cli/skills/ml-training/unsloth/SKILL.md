@@ -83,12 +83,6 @@ Fine-tune LLMs 2-5x faster with 50-80% less VRAM. Supports SFT, RL (GRPO), visio
 ## Installation
 
 ```bash
-# Recommended (pip)
-pip install unsloth
-
-# With vLLM (for GRPO fast inference)
-pip install uv && uv pip install unsloth vllm
-
 # Docker (all dependencies pre-installed)
 docker run -d -e JUPYTER_PASSWORD="mypassword" \
   -p 8888:8888 --gpus all -v $(pwd)/work:/workspace/work \
