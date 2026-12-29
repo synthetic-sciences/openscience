@@ -179,6 +179,8 @@ function TraceGroupRow(props: {
   /** `false`: the body alone (a burst of one call). `"label"`: the label
    *  alone, for a phase with nothing to open. */
   header?: boolean | "label"
+  /** What another agent wrote: the row carries the message icon. */
+  message?: boolean
   changes?: { additions: number; deletions: number }
   children: JSX.Element
 }) {
@@ -233,6 +235,9 @@ function TraceGroupRow(props: {
         <div data-component="trace-row" data-open={open() ? "true" : undefined}>
           <Show when={props.live}>
             <Spinner />
+          </Show>
+          <Show when={props.message}>
+            <Icon name="comment" size="small" data-slot="trace-note-icon" />
           </Show>
           <span data-slot="trace-row-label">{props.label}</span>
           <Show when={props.changes}>{(changes) => <DiffChanges changes={changes()} />}</Show>
@@ -391,7 +396,7 @@ function AssistantTrace(props: {
                 const value = () => current() as Extract<TraceRow, { kind: "note" }>
                 if (untrack(value).details || untrack(value).label !== undefined)
                   return (
-                    <TraceGroupRow kind="notice" label={value().label ?? "Tool availability"}>
+                    <TraceGroupRow kind="notice" message={value().message} label={value().label ?? "Tool availability"}>
                       <div data-slot="trace-note-text">{value().text}</div>
                     </TraceGroupRow>
                   )

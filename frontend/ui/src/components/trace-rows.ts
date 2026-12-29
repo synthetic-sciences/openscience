@@ -19,7 +19,7 @@ export type TraceRow =
    * reader sees why the agent went on after it had answered. */
   /** `details`: tool availability, kept to the expanded trace. `label`: an
    * expandable notice under that label (notebook changes), shown whole. */
-  | { kind: "note"; entry: ResearchTraceEntry; text: string; details?: boolean; label?: string }
+  | { kind: "note"; entry: ResearchTraceEntry; text: string; details?: boolean; label?: string; message?: boolean }
   | { kind: "agent"; entry: ResearchTraceEntry }
   | { kind: "tool"; entry: ResearchTraceEntry }
   | { kind: "explored"; entries: ResearchTraceEntry[]; files: number; sources: number; commands: number }
@@ -117,7 +117,7 @@ export function buildTraceRows(entries: ResearchTraceEntry[]): TraceRow[] {
       }
       const message = agentMessage(part)
       if (message !== undefined) {
-        rows.push({ kind: "note", entry, text: message, label: noteLabel(wakeLabel(part) ?? message) })
+        rows.push({ kind: "note", entry, text: message, label: noteLabel(wakeLabel(part) ?? message), message: true })
         return
       }
       const text = wakeLabel(part) ?? part.text.replace(/<\/?system-reminder[^>]*>/g, "").trim()
