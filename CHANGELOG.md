@@ -8,7 +8,9 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- Experimental, off by default: a main agent and its workers can send messages to each other while they work. Switch on **Messages between agents** in **Settings → General → Subagents**, or set `experimental.agent_messages` to `true` in `openscience.json`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.
+- Settings has a **Subagents** page for worker models, limits and messages between agents. They were at the end of **General**.
+
+- Experimental, off by default: a main agent and its workers can send messages to each other while they work. Switch on **Messages between agents** in **Settings → Subagents**, or set `experimental.agent_messages` to `true` in `openscience.json`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.
 
 - The agent can find and read everything said in a project's past sessions. `recall` now also searches the steps on the way to an answer, can search inside one session, and opens a session at any message. Long results say how much is left and how to continue, so an early finding in a long task is no longer lost.
 - `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.

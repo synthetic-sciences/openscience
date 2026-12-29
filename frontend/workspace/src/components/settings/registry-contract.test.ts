@@ -9,6 +9,7 @@ const modules: Record<(typeof SETTINGS_PANEL_IDS)[number], string> = {
   usage: "Usage",
   models: "Models",
   "local-models": "LocalModels",
+  subagents: "SubagentsPanel",
   skills: "Skills",
   "scientific-tools": "ScientificTools",
   connectors: "Connectors",
@@ -51,6 +52,7 @@ describe("settings registry source contract", () => {
       "Network",
       "Browser",
       "Sandbox",
+      "Subagents",
       "Storage",
     ])
     expect(SETTINGS_SECTIONS.map((section) => section.label)).toEqual(["Account", "Models", "Research", "System"])
@@ -84,6 +86,7 @@ describe("settings registry source contract", () => {
     expect(models).toContain("<CodexConnection")
     expect(models).toContain("<ProviderKeys")
     expect(general).toContain("<AppearanceSections")
+    expect(general).not.toContain("<Subagents")
     expect(general).not.toContain('"/account/login-browser"')
     // Trace sharing is a consent control, so it sits with the permissions.
     expect(permissions).toContain("<UsageLogging")

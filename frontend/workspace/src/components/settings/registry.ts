@@ -44,6 +44,7 @@ export const SETTINGS_PANEL_IDS = [
   "network",
   "browser",
   "sandbox",
+  "subagents",
   "storage",
 ] as const
 
@@ -174,6 +175,13 @@ export const SETTINGS_PANELS: SettingsPanel[] = [
     icon: "terminal-square",
     section: "runtime",
     component: lazy(() => import("./Sandbox")),
+  },
+  {
+    id: "subagents",
+    title: "Subagents",
+    icon: "network",
+    section: "runtime",
+    component: lazy(() => import("./SubagentsPanel")),
   },
   { id: "storage", title: "Storage", icon: "database", section: "runtime", component: lazy(() => import("./Storage")) },
 ]

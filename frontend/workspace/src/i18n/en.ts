@@ -64,6 +64,7 @@ export const dict = {
   "settings.shell.panel.network": "Network",
   "settings.shell.panel.browser": "Browser",
   "settings.shell.panel.sandbox": "Sandbox",
+  "settings.shell.panel.subagents": "Subagents",
   "settings.shell.panel.storage": "Storage",
 
   "settings.models.heading": "Models",

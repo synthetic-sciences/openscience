@@ -442,7 +442,7 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
               <Show
                 when={remaining(worker) || increment(worker) !== undefined || state.attempts[worker.sessionID]}
                 fallback={
-                  <p class="context-panel__note">Set an increase amount in General settings to add to the budget.</p>
+                  <p class="context-panel__note">Set an increase amount in Subagents settings to add to the budget.</p>
                 }
               >
                 <Button
@@ -525,7 +525,7 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
       </Show>
       <Show when={state.pool?.enabled === false && !state.pool.capOnly}>
         <p class="context-panel__note">
-          Bounded runs are off for this conversation. Enable bounded runs in General settings, then start a new
+          Bounded runs are off for this conversation. Enable bounded runs in Subagents settings, then start a new
           conversation to use allowances and deadlines. Existing conversations keep their saved mode and limits.
         </p>
       </Show>

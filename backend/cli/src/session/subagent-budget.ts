@@ -531,7 +531,7 @@ export namespace SubagentBudget {
     if (!limit && !capOnly)
       throw new LimitError(
         "setup_required",
-        `This conversation has no ${input.unit === "usd" ? "USD" : "token"} budget for subagents. Set a ${input.unit === "usd" ? "USD" : "token"} limit under Settings → General → Subagents, then start the worker again.`,
+        `This conversation has no ${input.unit === "usd" ? "USD" : "token"} budget for subagents. Set a ${input.unit === "usd" ? "USD" : "token"} limit under Settings → Subagents, then start the worker again.`,
       )
     return limit
   }

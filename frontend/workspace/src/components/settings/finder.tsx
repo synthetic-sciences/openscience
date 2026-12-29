@@ -55,11 +55,25 @@ const shortcuts: Choice[] = [
     terms: "update release notes version startup",
   },
   {
-    id: "general",
+    id: "subagents",
     anchor: "subagent-defaults",
-    label: "Subagent defaults",
+    label: "Subagent models",
     scope: "This device",
-    terms: "subagents worker model allowance deadline messages between agents",
+    terms: "subagents worker model deep fast",
+  },
+  {
+    id: "subagents",
+    anchor: "subagent-limits",
+    label: "Subagent limits",
+    scope: "This device",
+    terms: "subagents bounded runs allowance budget deadline",
+  },
+  {
+    id: "subagents",
+    anchor: "agent-messages",
+    label: "Messages between agents",
+    scope: "This device",
+    terms: "subagents send message collaborate experimental",
   },
   {
     id: "ace",
