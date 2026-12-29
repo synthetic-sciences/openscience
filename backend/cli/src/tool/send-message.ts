@@ -100,7 +100,9 @@ export const SendMessageTool = Tool.define("send_message", {
     const delivered =
       (await SessionPrompt.tell({ sessionID: target.id, text, metadata: SessionWake.marker("worker", label) })) ||
       // Only the main agent may be woken: a subagent that ended has given its report.
-      (target.id === parent?.id && !target.parentID && (await wake({ sessionID: target.id, text, label, abort: ctx.abort })))
+      (target.id === parent?.id &&
+        !target.parentID &&
+        (await wake({ sessionID: target.id, text, label, abort: ctx.abort })))
     if (!delivered)
       return refuse(
         "this agent does not work now. If you have just started it, send the message again after your next step. If it has ended, call task with its task_id.",
