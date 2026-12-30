@@ -17,6 +17,8 @@ import { searchSkills } from "../skill/search"
 import { PermissionNext } from "../permission/next"
 import { ProjectAccess } from "../project/access"
 import { GitGuard } from "../sandbox/git-guard"
+import { RunPaths } from "../sandbox/run-paths"
+import { Network } from "../settings/network"
 import { ImageRoute } from "../tool/image-route"
 import { VisualChannel } from "../visual/channel"
 import { ModelFamily } from "../provider/family"
@@ -366,6 +368,22 @@ export namespace SystemPrompt {
    * message, via `withSessionContext`. */
   export type Environment = { rules: string; session: string }
 
+  /** Which hosts sandboxed commands reach, when there is a list of them. */
+  async function networkDetails(access: ProjectAccess.Status) {
+    if (RunPaths.offline()) return ["  Network for commands: none. No approval can open it in this run."]
+    if (!ProjectAccess.sandboxed(access) || access.sandbox.network !== "allowlist") return []
+    const run = RunPaths.hosts()
+    const ports = "ports 80 and 443 when none is given"
+    if (run)
+      return [
+        `  Network for commands: ${run.map((entry) => entry.typed).join(", ")} (${ports}; nothing else, through the proxy in HTTPS_PROXY). No approval can add a host in this run. The ssh command and git over SSH cannot use it; use HTTPS.`,
+      ]
+    const page = await Network.allowlist()
+    return [
+      `  Network for commands: ${page.join(", ") || "no hosts"} (subdomains included, ports 80 and 443, through the proxy in HTTPS_PROXY). A recognized command (git, gh, hf, curl, installs) that needs another host, SSH or a login asks for approval; other programs get a 403 from the proxy.`,
+    ]
+  }
+
   export async function environment(
     model: { api: { id: string }; providerID: string; knowledge?: string },
     sessionID: string,
@@ -460,6 +478,7 @@ export namespace SystemPrompt {
               `    - ${grant.path} (${grant.access === "write" ? "read and write" : "read only"}, ${grant.scope} scope)`,
           )
         : [`    - none`]),
+      ...(await networkDetails(projectAccess)),
       ...(units.lines ?? []).map((line) => `  ${line}`),
       `</session-context>`,
     ].join("\n")

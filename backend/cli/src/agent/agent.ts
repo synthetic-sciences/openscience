@@ -254,6 +254,7 @@ export namespace Agent {
             list: "allow",
             read: "allow",
             recall: "allow",
+            send_message: "allow",
             // A read-only scout may still need a file outside the project (a
             // dataset in ~/data, a paper in Downloads): the wildcard deny
             // above would refuse it outright, so external paths ask instead.
@@ -545,6 +546,8 @@ export namespace Agent {
       },
       temperature: 0.3,
       messages,
+      // The system messages are ours; without this the SDK prints a warning.
+      allowSystemInMessages: true,
       model: language,
       schema,
     } satisfies Parameters<typeof generateObject>[0]

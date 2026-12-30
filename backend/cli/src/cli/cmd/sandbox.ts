@@ -12,6 +12,14 @@ async function effectiveSandbox(): Promise<Config.Sandbox | undefined> {
   return Config.trustedSandbox()
 }
 
+/** The sandbox closes the network for `allow` and `deny` alike: only an approved
+ * command gets it. */
+export function networkStatus(network?: Config.Sandbox["network"]) {
+  return network === "allowlist"
+    ? "only the hosts in Settings → Network (another host asks you first)"
+    : "closed (a command that needs it asks you first)"
+}
+
 function printStatus(config?: Config.Sandbox) {
   const d = Sandbox.describe()
   const enabled = config?.enabled === true
@@ -32,7 +40,7 @@ function printStatus(config?: Config.Sandbox) {
     }`,
   )
   if (enabled) {
-    UI.println(`  network   ${config?.network ?? "deny"}`)
+    UI.println(`  network   ${networkStatus(config?.network)}`)
     UI.println(
       `  project trust   ${config?.requireProjectTrust ? "required for all execution" : "routine sandboxed work allowed"}`,
     )
@@ -72,8 +80,9 @@ const EnableCommand = cmd({
   builder: (yargs: Argv) =>
     yargs
       .option("network", {
-        choices: ["allow", "deny"] as const,
-        describe: "allow or deny network egress from sandboxed commands (default: deny)",
+        choices: ["allow", "deny", "allowlist"] as const,
+        describe:
+          "network of sandboxed commands: deny (default), or allowlist for only the hosts on the Network settings page",
       })
       .option("allow", {
         type: "string",
@@ -93,7 +102,7 @@ const EnableCommand = cmd({
       directory: process.cwd(),
       async fn() {
         const patch: Partial<Config.Sandbox> = { enabled: true }
-        if (args.network) patch.network = args.network as "allow" | "deny"
+        if (args.network) patch.network = args.network as "allow" | "deny" | "allowlist"
         if (args["on-unavailable"]) patch.onUnavailable = args["on-unavailable"] as "warn" | "error" | "allow"
         if (typeof args["require-project-trust"] === "boolean") {
           patch.requireProjectTrust = args["require-project-trust"]

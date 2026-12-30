@@ -262,7 +262,7 @@ export default function Models() {
                   class="settings-panel-action models-secondary-action"
                   size="small"
                   variant="secondary"
-                  onClick={() => navigate("general", "subagent-defaults")}
+                  onClick={() => navigate("subagents")}
                 >
                   Configure subagents
                 </Button>

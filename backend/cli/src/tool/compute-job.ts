@@ -14,6 +14,7 @@ import { SafeDirectoryIO } from "@/file/safe-directory-io"
 import { SafeFileIO } from "@/file/safe-io"
 import { SafeTrashIO } from "@/file/safe-trash-io"
 import { Tool } from "./tool"
+import { Session } from "@/session"
 import { SessionWake } from "@/session/wake"
 import { SessionPrompt } from "@/session/prompt"
 import { Log } from "@/util/log"
@@ -39,7 +40,7 @@ const ACTION_DESCRIPTIONS = {
   start: "Create and dispatch a detached compute job after any required approval.",
   list: "List project-scoped compute jobs, optionally filtered by status.",
   status: "Inspect the latest state of one existing job.",
-  wait: "Suspend until the job's state changes or it settles, or the timeout passes; log lines alone do not end the wait (read them with logs). A wait that reaches its timeout hands control back and the job wakes you when it ends, so wait once rather than polling.",
+  wait: "Suspend until the job's state changes or it settles, or the timeout passes; log lines alone do not end the wait (read them with logs). A wait that reaches its timeout hands control back and the job wakes you when it ends, so wait once rather than polling. A subagent is not woken: it waits until the job settles.",
   logs: "Read lifecycle events and bounded command output for one existing job.",
   artifacts: "Inspect expected and delivered outputs for one existing job.",
   cancel: "Stop one live job after dedicated approval.",
@@ -70,9 +71,13 @@ function action<const Value extends ComputeAction>(value: Value) {
   return z.literal(value).describe(`${ACTION_DESCRIPTIONS[value]} Exact input: ${ACTION_EXAMPLES[value]}`)
 }
 
-const ComputeTarget = JobBroker.Target.describe(
-  'Object: {"kind":"local"}, {"kind":"modal"}, or {"kind":"ssh","host_id":"saved-host-id"}; never a quoted JSON string.',
-)
+// Each kind is a distinct literal. A plain union keeps the tool's anyOf
+// schema for strict providers that reject oneOf.
+const ComputeTarget = z
+  .union(JobBroker.Target.options)
+  .describe(
+    'Object: {"kind":"local"}, {"kind":"modal"}, or {"kind":"ssh","host_id":"saved-host-id"}; never a quoted JSON string.',
+  )
 const ComputeWorkload = z
   .object({
     name: z.string().trim().min(1).max(120),
@@ -330,6 +335,8 @@ type Metadata = {
     count?: number
     job?: JobBroker.Job
     plan?: JobBroker.Plan
+    /** The job wakes this session when it ends; `openscience run` stays open for it. */
+    will_wake?: boolean
   }
   compute?: JobBroker.Plan & {
     name: string
@@ -840,6 +847,10 @@ async function armWake(
   jobID: string,
   resolved: JobBroker.Options,
 ) {
+  // A subagent's last answer is its report: a wake after it reaches nobody, so
+  // a subagent waits for its job instead.
+  const session = await Session.get(ctx.sessionID).catch(() => undefined)
+  if (session?.parentID) return false
   if (watched.has(jobID)) return true
   // Arming a wake never fails the wait it rides on: a call with no resolvable
   // turn behind it (a direct invocation, a test harness) simply keeps the
@@ -888,7 +899,7 @@ export function createComputeJobTool(base?: JobBroker.Options) {
   return Tool.define<typeof ComputeJobParameters, Metadata>("compute_job", {
     description: [
       "Detached local, SSH/scheduler, and Modal jobs; prefer Python/R for interactive work.",
-      "Use targets to discover, plan to preview, start to dispatch, and wait instead of shell polling. A start that settles within 30 s returns the job's outcome, output tail and deliveries in that one step; a longer job wakes you when it ends. list/status/logs/artifacts inspect jobs; cancel, retry_delivery, and release manage them.",
+      "Use targets to discover, plan to preview, start to dispatch, and wait instead of shell polling. A start that settles within 30 s returns the job's outcome, output tail and deliveries in that one step; a longer job wakes you when it ends (a subagent waits for it). list/status/logs/artifacts inspect jobs; cancel, retry_delivery, and release manage them.",
       "plan/start require name, purpose, command, and target. Remote starts require scoped approval. Other job actions use job_id.",
       'Example: {"action":"start","name":"Analysis","purpose":"Produce results","command":"python analysis.py","target":{"kind":"local"}}.',
       'Use "action", never "operation"; target is an object, never a JSON string. Never call Modal SDK/CLI directly.',
@@ -1060,11 +1071,11 @@ export function createComputeJobTool(base?: JobBroker.Options) {
         const woken = await armWake(ctx, job.id, resolved)
         return {
           title: `Compute job: ${input.name}`,
-          metadata: complete,
+          metadata: { ...complete, compute_job: { ...complete.compute_job, will_wake: woken } },
           output: `${staged}Dispatched ${plan.provider} job ${job.id}. Status: ${job.status} after ${Math.round(settle.graceMs / 1000)} s.${
             woken
               ? " It will wake you with its outcome when it ends: continue with other work, or end your turn and the wake starts a new one. Use compute_job wait only if nothing else can proceed; do not poll with shell sleep."
-              : " Use compute_job wait to suspend until it settles or your selected timeout; do not poll with shell sleep."
+              : " It will not wake you: call compute_job wait before you give your final answer; do not poll with shell sleep."
           }`,
         }
       }
@@ -1133,7 +1144,7 @@ export function createComputeJobTool(base?: JobBroker.Options) {
         const report = result.changed.includes("settled") ? await settledReport(result.job, state.resolved) : undefined
         return {
           title: `Compute job: ${result.job.name}`,
-          metadata: { compute_job: { action: input.action, job: result.job } },
+          metadata: { compute_job: { action: input.action, job: result.job, will_wake: woken } },
           output: json({
             ...(report ?? summary(result.job)),
             changed: result.changed,
@@ -1146,7 +1157,11 @@ export function createComputeJobTool(base?: JobBroker.Options) {
                   will_wake: true,
                   note: `Job ${state.job.id} is still running and will wake you with its outcome when it ends. Do not wait for it again: continue with other work, or end your turn and the wake starts a new one.`,
                 }
-              : {}),
+              : result.timed_out
+                ? {
+                    note: `Job ${state.job.id} is still running and will not wake you: wait for it again before you give your final answer.`,
+                  }
+                : {}),
           }),
         }
       }

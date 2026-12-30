@@ -28,8 +28,9 @@ export namespace GitGuard {
   const POINTER_BYTES = 64 * 1024
   /** A `commondir` naming its own directory: git behaves as if it were absent. */
   const SELF = ".\n"
-  /** Longer than a sandbox needs between choosing its mounts and making them. */
-  const SETTLE_MS = 1_000
+  /** Longer than a sandbox needs between choosing its mounts and making them.
+   * On a busy computer a compute job takes more than a second. */
+  const SETTLE_MS = 30_000
   /** The names in a git directory to keep unwritable, each with the neutral
    * form that stands in for a missing one. */
   const SETTINGS: Record<string, (file: string) => void> = {

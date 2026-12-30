@@ -6,7 +6,7 @@ import { Bus } from "@/bus"
 import { Decimal } from "decimal.js"
 import { SubagentBudget } from "./subagent-budget"
 import z from "zod"
-import { type LanguageModelUsage, type ProviderMetadata } from "ai"
+import { type ProviderMetadata } from "ai"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 
@@ -230,7 +230,7 @@ export namespace Session {
   /** Whether this run may act for a session: any may, except that a run with
    * extra sandbox paths is limited to the sessions it claimed. */
   export function withinRun(id: string) {
-    return !RunPaths.active() || claimed.has(id)
+    return !RunPaths.flagged() || claimed.has(id)
   }
 
   /** Refuse to continue a session that had extra sandbox paths unless this run
@@ -242,12 +242,12 @@ export namespace Session {
       if (withinRun(session.id)) return
       throw new RunPathsRequiredError({
         sessionID: session.id,
-        message: `Session ${session.id} is not part of this run, so it cannot use the run's sandbox paths.`,
+        message: `Session ${session.id} is not part of this run, so it cannot use the run's --sandbox-* flags.`,
       })
     }
     throw new RunPathsRequiredError({
       sessionID: session.id,
-      message: `Session ${session.id} ran with extra sandbox paths, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with its --sandbox-read, --sandbox-read-write and --sandbox-hide.`,
+      message: `Session ${session.id} ran with --sandbox-* or --deny flags, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with the same options (${RunPaths.OPTIONS}).`,
     })
   }
 
@@ -504,7 +504,7 @@ export namespace Session {
     }
     const source = input.parentID ?? input.forkedFrom?.sessionID
     const origin = source ? await loadOptional(["session", Instance.project.id, source]) : undefined
-    const marked = RunPaths.active() || origin?.runPaths
+    const marked = RunPaths.flagged() || origin?.runPaths
     const result: Info = {
       id,
       slug: Slug.create(),
@@ -545,7 +545,7 @@ export namespace Session {
     })
     validated().add(result.id)
     // A copy or worker of a session this run may not continue stays refused too.
-    if (RunPaths.active() && (!origin?.runPaths || claimed.has(origin.id))) claimed.add(result.id)
+    if (RunPaths.flagged() && (!origin?.runPaths || claimed.has(origin.id))) claimed.add(result.id)
     await Project.touchActivity(result.projectID, result.time.created).catch((error) =>
       log.warn("project activity update failed", { error }),
     )
@@ -943,7 +943,7 @@ export namespace Session {
     z.object({
       model: z.custom<Provider.Model>(),
       tier: z.string().optional(),
-      usage: z.custom<LanguageModelUsage>(),
+      usage: z.custom<UsageLogging.Usage>(),
       metadata: z.custom<ProviderMetadata>().optional(),
       /** Basis points the Wallet adds to a provider-reported cost on a
        * managed route; absent on routes the provider bills directly. */
@@ -962,10 +962,10 @@ export namespace Session {
         if (!Number.isFinite(value) || value < 0) return 0
         return value
       }
-      // The SDK can use NaN for omitted cached usage. Sanitize before
-      // subtracting so an unknown cache count cannot erase known input.
-      const cacheReadInputTokens = safe(input.usage.cachedInputTokens ?? 0)
+      // The SDK can use NaN for omitted cached usage. `reported` turns it into
+      // null, so an unknown cache count cannot erase known input.
       const observed = UsageLogging.reported(input.usage, input.metadata, input.model.providerID).usage
+      const cacheReadInputTokens = observed.cached_input_tokens ?? 0
       const cacheWriteInputTokens = observed.cache_creation_input_tokens ?? 0
 
       const excludesCachedTokens = !!(input.metadata?.["anthropic"] || input.metadata?.["bedrock"])
@@ -982,7 +982,7 @@ export namespace Session {
       const adjustedInputTokens = implicitWrite ? 0 : uncachedInputTokens
       const adjustedCacheWriteTokens = implicitWrite ? uncachedInputTokens : cacheWriteInputTokens
       const outputTokens = safe(input.usage.outputTokens ?? 0)
-      const reasoningTokens = safe(input.usage?.reasoningTokens ?? 0)
+      const reasoningTokens = observed.reasoning_tokens ?? 0
       // TokenUsage treats reasoning as a subset of output. Gemini
       // (candidatesTokenCount beside thoughtsTokenCount) and xAI chat
       // (completion_tokens beside reasoning_tokens) bill it outside
@@ -994,7 +994,7 @@ export namespace Session {
       const reportedInput = safe(input.usage.inputTokens ?? 0)
       const prompt = cacheReadInputTokens > reportedInput ? reportedInput + cacheReadInputTokens : reportedInput
       const separate =
-        reasoningTokens > 0 && safe(input.usage.totalTokens ?? 0) >= prompt + outputTokens + reasoningTokens
+        reasoningTokens > 0 && safe(observed.total_tokens ?? 0) >= prompt + outputTokens + reasoningTokens
       const tokens = {
         input: safe(adjustedInputTokens),
         output: separate ? outputTokens + reasoningTokens : outputTokens,

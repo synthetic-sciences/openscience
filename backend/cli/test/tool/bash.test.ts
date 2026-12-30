@@ -1,3 +1,4 @@
+import { CommandRuntime } from "../../src/science/command/registry"
 import { describe, expect, test } from "bun:test"
 import fs from "fs/promises"
 import path from "path"
@@ -133,6 +134,29 @@ describe("tool.bash", () => {
         expect(result.metadata.exit).toBe(0)
         expect(result.metadata.output).toContain("survived")
         await SessionFilesystem.revoke(ctx.sessionID, grant.id)
+      },
+    })
+  })
+
+  test("a command that something else killed does not read as a success", async () => {
+    if (process.platform === "win32") return
+    await Instance.provide({
+      directory: projectRoot,
+      fn: async () => {
+        const bash = await BashTool.init()
+        const ctx = await context()
+        const running = bash.execute({ command: "sleep 2", description: "Is killed" }, ctx)
+        const entry = async (left = 100): Promise<number> => {
+          const found = CommandRuntime.list(Instance.project.id, ctx.sessionID).find((item) => item.state === "running")
+          if (found) return found.process_id
+          if (!left) throw new Error("the command did not start")
+          await Bun.sleep(50)
+          return entry(left - 1)
+        }
+        process.kill(await entry(), "SIGKILL")
+        const killed = await running
+        expect(killed.metadata.exit).toBeNull()
+        expect(killed.output).toContain("stopped before it finished (SIGKILL)")
       },
     })
   })

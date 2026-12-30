@@ -6,10 +6,14 @@ import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
+import { EgressRuntime } from "./egress-runtime"
+import * as EgressShim from "./egress-shim"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
+import { SafeFileIO } from "@/file/safe-io"
 import { RunPaths } from "./run-paths"
 import { HostPrograms } from "@/process/host-programs"
+import { isSourceRuntime } from "@/process/source-runtime"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -66,6 +70,8 @@ export namespace Sandbox {
     /** The user approved this one command reaching the network: sockets are
      * allowed while filesystem confinement stays exactly as it is. */
     escalatedNetwork?: boolean
+    /** The way to the proxy, for a command that may reach listed hosts only. */
+    egress?: EgressRuntime.Route
   }
 
   export interface RunRules {
@@ -98,7 +104,8 @@ export namespace Sandbox {
   /** User-facing config knobs (mirrors Config.Sandbox, kept dependency-free). */
   export interface Options {
     enabled?: boolean
-    network?: "allow" | "deny"
+    /** `allowlist`: only the allowed hosts, through the proxy of OpenScience. */
+    network?: "allow" | "deny" | "allowlist"
     allowWrite?: string[]
     onUnavailable?: "warn" | "error" | "allow"
   }
@@ -130,6 +137,8 @@ export namespace Sandbox {
     /** Unique owner-only host temp directory granted only to this process. */
     temporary?: string
     warning?: string
+    /** What of the given `environment` the caller sets for {@link file}. */
+    environment: Record<string, string | undefined>
   }
 
   export class UnavailableError extends Error {
@@ -281,8 +290,85 @@ export namespace Sandbox {
     return [bin, runtime.path ?? HostPrograms.userPath()].filter(Boolean).join(path.delimiter)
   }
 
-  function withTempEnvironment(argv: string[], temporary: string, runtimePath?: string) {
-    return [
+  /** Where the Linux sandbox has the way to the proxy. */
+  const EGRESS = "/run/openscience"
+  /** The helper's port. Each sandbox has its own network, so it is always free. */
+  const EGRESS_PORT = 3128
+
+  /**
+   * Start the helper, wait until it listens, then become the command. The two
+   * parentheses matter: the command would otherwise have a child that it did not
+   * start. `env -i` and `/`: nothing of the project or the user may configure it.
+   */
+  const START_HELPER = `
+ready=/tmp/.openscience-egress
+(cd / && /usr/bin/env -i BUN_BE_BUN=1 ${EGRESS}/bun ${EGRESS}/egress/${EgressShim.HELPER} ${EGRESS}/egress/${EgressShim.SOCKET} ${EGRESS_PORT} "$ready" </dev/null >/dev/null 2>&1 &)
+n=0
+while [ ! -e "$ready" ]; do
+  n=$((n + 1))
+  if [ "$n" -gt 500 ]; then
+    echo "OpenScience could not start the network helper in the sandbox, so the command did not run." >&2
+    exit 126
+  fi
+  PATH="$PATH:/usr/bin:/bin" sleep 0.01
+done
+PATH="$PATH:/usr/bin:/bin" rm -f "$ready"
+exec "$@"`
+
+  /** Send the command's tools to the proxy, whatever proxy the user has. */
+  function withEgress(argv: string[], temporary: string, egress?: EgressRuntime.Route) {
+    if (!egress) return argv
+    const environment = (proxy: string) => {
+      const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
+      return [
+        ...both("http_proxy", proxy),
+        ...both("https_proxy", proxy),
+        ...both("all_proxy", ""),
+        // What a command starts itself is in its own sandbox, so not behind the proxy.
+        ...both("no_proxy", "localhost,127.0.0.1,::1"),
+        // Node's own fetch looks at these variables only when told to.
+        "NODE_USE_ENV_PROXY=1",
+      ]
+    }
+    if (egress.kind === "socket")
+      return [
+        "/bin/sh",
+        "-c",
+        START_HELPER,
+        "sh",
+        "/usr/bin/env",
+        ...environment(`http://127.0.0.1:${EGRESS_PORT}`),
+        ...argv,
+      ]
+    // Other users of this computer can read the arguments of a process, and the
+    // secret would let them use the proxy. The private temp folder is not theirs.
+    const file = path.join(temporary, "proxy-environment")
+    const proxy = `http://os:${egress.secret}@127.0.0.1:${egress.port}`
+    fs.writeFileSync(
+      file,
+      environment(proxy)
+        .map((line) => `export ${line}\n`)
+        .join(""),
+      { flag: "wx", mode: 0o600 },
+    )
+    return ["/bin/sh", "-c", '. "$1"; shift; exec "$@"', "sh", file, ...argv]
+  }
+
+  /** What the run gives to the agent's own processes. Set inside the sandbox, so
+   * that nothing outside it, such as its launcher, ever sees the values.
+   * A command with approved network can carry the user's publishing login, so
+   * no folder where a command could have put its own `git` comes first there. */
+  function withRunEnvironment(argv: string[], approved?: boolean) {
+    const folders = RunPaths.folders().filter((folder) => !approved || !HostPrograms.writable(folder))
+    const first = folders.length
+      ? ["/bin/sh", "-c", 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$@"', "sh", folders.join(path.delimiter)]
+      : []
+    const variables = RunPaths.variables()
+    return [...(variables.length ? ["/usr/bin/env", ...variables] : []), ...first, ...argv]
+  }
+
+  function withTempEnvironment(argv: string[], temporary: string, policy: Policy, runtimePath?: string) {
+    const command = [
       "/usr/bin/env",
       `TMPDIR=${temporary}`,
       `TMP=${temporary}`,
@@ -295,6 +381,7 @@ export namespace Sandbox {
       ...(runtimePath ? [`PATH=${runtimePath}`] : []),
       ...argv,
     ]
+    return withEgress(command, temporary, policy.egress)
   }
 
   /** Stable writable config/cache roots for tools launched through the shell.
@@ -313,6 +400,17 @@ export namespace Sandbox {
       UV_CACHE_DIR: path.join(cache, "uv"),
       PYTHONPYCACHEPREFIX: path.join(cache, "pycache"),
     }
+  }
+
+  /** Keep those caches out of the project's git status, where an agent would read
+   * or commit them. Commands can write in this folder, so no link is followed;
+   * without the file the command runs all the same. */
+  export async function ignoreCache(workspace: string) {
+    const file = path.join(workspace, ".openscience", "cache", ".gitignore")
+    if (fs.existsSync(file) || RunPaths.refuses(file, "write")) return
+    await SafeFileIO.ensureDirectory(path.dirname(file))
+      .then(() => SafeFileIO.write(file, "*\n"))
+      .catch((error) => log.warn("could not keep the command caches out of git status", { error }))
   }
 
   const unsearchable = (file: string, error: unknown) =>
@@ -656,6 +754,8 @@ export namespace Sandbox {
     escalateNetwork?: boolean
     /** Rules to apply in place of this run's own, for the self-test. */
     rules?: readonly RunPaths.Entry[]
+    /** The way to a proxy other than this process's own, for the self-test. */
+    egress?: EgressRuntime.Route
   }): Policy {
     const rules = input.rules ?? (RunPaths.active() ? RunPaths.RULES.flatMap(RunPaths.entries) : undefined)
     const strict = rules !== undefined
@@ -700,6 +800,10 @@ export namespace Sandbox {
       (value) => !tooBroadToConfine(value),
     )
     const aliases = (inputs: string[]) => (rules ? [] : mountAliases(inputs))
+    const sandbox = backend()
+    // A run with a list of hosts keeps to it, whoever approved the command.
+    const escalated = input.escalateNetwork === true && !RunPaths.hosts() && !RunPaths.offline()
+    const listed = input.options.network === "allowlist" && !escalated
     return {
       writable,
       readable,
@@ -733,8 +837,9 @@ export namespace Sandbox {
         }),
         temporary: input.temporary,
       },
-      network: (input.options.network ?? "allow") !== "deny" || input.escalateNetwork === true,
-      escalatedNetwork: input.escalateNetwork === true,
+      network: (input.options.network ?? "allow") !== "deny" || escalated,
+      escalatedNetwork: escalated,
+      ...(listed && sandbox !== "none" ? { egress: input.egress ?? EgressRuntime.route(sandbox) } : {}),
     }
   }
 
@@ -792,6 +897,9 @@ export namespace Sandbox {
     // The one exception is a command the user approved for network access
     // (a push, a fetch, an upload): it runs with sockets but the same files.
     if (policy.escalatedNetwork) lines.push("(allow network*)", "(allow system-socket)")
+    // The proxy asks for a secret there: any program here can reach a local port.
+    if (policy.egress?.kind === "port")
+      lines.push(`(allow network-outbound (remote tcp "localhost:${policy.egress.port}"))`)
     const readable = withPrivateAliases(settled(policy, policy.readable))
     if (readable.length) {
       lines.push(
@@ -1027,6 +1135,12 @@ export namespace Sandbox {
       if (fs.statSync(source).isDirectory()) args.push("--tmpfs", destination)
       else args.push("--ro-bind-try", "/dev/null", destination)
     }
+    // The folder, not the socket in it: a link in place of the socket would then
+    // lead nowhere. These are the last mounts, so nothing covers them.
+    if (policy.egress?.kind === "socket") {
+      args.push("--ro-bind", policy.egress.folder, `${EGRESS}/egress`)
+      args.push("--ro-bind", process.execPath, `${EGRESS}/bun`)
+    }
     // Bubblewrap creates missing destination ancestors in the empty root while
     // assembling nested mounts. Those directories are scaffolding, not policy
     // grants: for example, mounting /home/user/.bun read-only must not leave
@@ -1064,11 +1178,17 @@ export namespace Sandbox {
     // By full path: the child gets the user's PATH, and a bare name is looked up there.
     switch (backend()) {
       case "seatbelt":
-        return { file: launcher("sandbox-exec"), args: ["-p", seatbeltProfile(policy), ...argv] }
+        return {
+          file: launcher("sandbox-exec"),
+          args: ["-p", seatbeltProfile(policy), ...argv],
+        }
       case "bubblewrap": {
         // Bubblewrap can only mount over what exists; Seatbelt matches names.
         const prepared = { ...policy, protected: GitGuard.prepare(policy.protected ?? []) }
-        return { file: launcher("bwrap"), args: [...bubblewrapArgs(prepared), "--", ...argv] }
+        return {
+          file: launcher("bwrap"),
+          args: [...bubblewrapArgs(prepared), "--", ...argv],
+        }
       }
       default:
         return null
@@ -1087,11 +1207,11 @@ export namespace Sandbox {
   /** What to tell the user when no backend exists and Fallback behavior is
    * Refuse: nothing was spawned, so the text must not suggest it ran. */
   export function refusal(subject = "this process"): string {
-    if (RunPaths.active()) {
+    if (RunPaths.flagged()) {
       const reason = available()
         ? "the sandbox is off, or one of those paths was moved, replaced or made unreadable"
         : describe().reason
-      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write or --sandbox-hide paths, which only the sandbox can enforce (${reason}).`
+      return `OpenScience did not start ${subject}: this run has limits that only the sandbox can apply (options ${RunPaths.OPTIONS}): ${reason}.`
     }
     return `OpenScience did not start ${subject}: the sandbox is on, this machine has no sandbox backend (${describe().reason}), and Fallback behavior is set to Refuse. To run it without isolation, open Customize → Sandbox and set Fallback behavior to Warn & run, or turn off Sandbox agent commands (sandbox.onUnavailable or sandbox.enabled in the global config).`
   }
@@ -1104,7 +1224,7 @@ export namespace Sandbox {
    * enforce.
    */
   function decide(options?: Options): { backend: Backend; warning?: string } {
-    if (RunPaths.active() && (options?.enabled !== true || backend() === "none")) throw new UnavailableError(refusal())
+    if (RunPaths.flagged() && (options?.enabled !== true || backend() === "none")) throw new UnavailableError(refusal())
     if (options?.enabled !== true) return { backend: "none" }
     const b = backend()
     if (b !== "none") return { backend: b }
@@ -1143,6 +1263,8 @@ export namespace Sandbox {
     options?: Options
     /** The user approved this command reaching the network (a push, an upload). */
     escalateNetwork?: boolean
+    /** A command, kernel or job of the agent: it gets --sandbox-env and --sandbox-path. */
+    agent?: boolean
   }): Plan {
     const { backend: b, warning } = decide(input.options)
     if (b === "none") {
@@ -1178,7 +1300,14 @@ export namespace Sandbox {
         escalateNetwork: input.escalateNetwork,
       })
       const s = specForArgv(
-        withTempEnvironment([input.shell, "-c", input.command], temporary, runtimePath(temporary, input.runtime)),
+        withTempEnvironment(
+          input.agent
+            ? withRunEnvironment([input.shell, "-c", input.command], input.escalateNetwork)
+            : [input.shell, "-c", input.command],
+          temporary,
+          policy,
+          runtimePath(temporary, input.runtime),
+        ),
         policy,
       )!
       log.info("sandboxing command", { backend: b, network: policy.network, writable: policy.writable.length })
@@ -1187,6 +1316,29 @@ export namespace Sandbox {
       cleanup({ temporary })
       throw error
     }
+  }
+
+  /** Variables that make a program load or run other code when it starts. */
+  const LOADER = /^(LD_|DYLD_|BUN_|GCONV_PATH$|GLIBC_TUNABLES$)/i
+  export const BUN_ARG = "__openscience_bun__"
+
+  /** Keep such variables from the programs that start `argv`: those run outside
+   * the sandbox, and a project can choose the values. `argv` itself gets them. */
+  function withLoaderEnvironment(argv: string[], given: Record<string, string | undefined> = {}) {
+    const held = Object.entries(given).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && LOADER.test(entry[0]) && process.env[entry[0]] !== entry[1],
+    )
+    const environment = Object.fromEntries(
+      Object.entries(given).filter(([name]) => !held.some(([other]) => other === name)),
+    )
+    if (!held.length) return { argv, environment }
+    if (process.platform !== "win32")
+      return { argv: ["/usr/bin/env", ...held.map(([name, value]) => `${name}=${value}`), ...argv], environment }
+    // Windows has no `env` program. Only OpenScience as Bun matters there.
+    const bun = held.some(([name]) => name.toUpperCase() === "BUN_BE_BUN")
+    if (!bun || argv[0] !== process.execPath || isSourceRuntime()) return { argv, environment }
+    return { argv: [argv[0], BUN_ARG, ...argv.slice(1)], environment }
   }
 
   /**
@@ -1213,12 +1365,19 @@ export namespace Sandbox {
     options?: Options
     /** The user asked for this network operation (a Repository-tab push). */
     escalateNetwork?: boolean
+    /** A command, kernel or job of the agent: it gets --sandbox-env and --sandbox-path. */
+    agent?: boolean
+    /** Variables for this process that a project or a tool sets. */
+    environment?: Record<string, string | undefined>
   }): Wrapped {
     const { backend: b, warning } = decide(input.options)
+    const load = (args: string[]) => withLoaderEnvironment([input.file, ...args], input.environment)
     if (b === "none" && !input.runtime) {
+      const { argv, environment } = load(typeof input.args === "function" ? input.args() : input.args)
       return {
-        file: input.file,
-        args: typeof input.args === "function" ? input.args() : input.args,
+        file: argv[0]!,
+        args: argv.slice(1),
+        environment,
         sandboxed: false,
         backend: "none",
         warning,
@@ -1228,7 +1387,17 @@ export namespace Sandbox {
     try {
       const selectedPath = runtimePath(temporary, input.runtime)
       const args = typeof input.args === "function" ? input.args(selectedPath) : input.args
-      if (b === "none") return { file: input.file, args, temporary, sandboxed: false, backend: "none", warning }
+      const { argv: program, environment } = load(args)
+      if (b === "none")
+        return {
+          file: program[0]!,
+          args: program.slice(1),
+          environment,
+          temporary,
+          sandboxed: false,
+          backend: "none",
+          warning,
+        }
       const policy = buildPolicy({
         workspace: input.workspace,
         temporary,
@@ -1240,9 +1409,10 @@ export namespace Sandbox {
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = specForArgv(withTempEnvironment([input.file, ...args], temporary, selectedPath), policy)!
+      const argv = input.agent ? withRunEnvironment(program, input.escalateNetwork) : program
+      const s = specForArgv(withTempEnvironment(argv, temporary, policy, selectedPath), policy)!
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
-      return { file: s.file, args: s.args, sandboxed: true, backend: b, temporary, warning }
+      return { file: s.file, args: s.args, environment, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
       cleanup({ temporary })
       throw error
@@ -1367,25 +1537,29 @@ export namespace Sandbox {
       fs.mkdirSync(hidden, { recursive: true })
       fs.writeFileSync(path.join(hidden, "key"), "hidden-value")
       fs.writeFileSync(locked, "locked-value")
-      const ruled = async (command: string) => {
+      const under = async (command: string, input: Pick<Parameters<typeof buildPolicy>[0], "rules" | "egress">) => {
         const temporary = privateTemp()
         try {
           const policy = buildPolicy({
             workspace: [root],
             temporary,
             entrypoints: [shell],
-            options: { enabled: true, network: "deny" },
-            rules: [
-              { rule: "read", path: locked, typed: locked },
-              { rule: "hide", path: hidden, typed: hidden },
-            ],
+            options: { enabled: true, network: input.egress ? "allowlist" : "deny" },
+            ...input,
           })
-          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary), policy)!
+          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary, policy), policy)!
           return await runAsync(spec.file, spec.args, root)
         } finally {
           cleanup({ temporary })
         }
       }
+      const ruled = (command: string) =>
+        under(command, {
+          rules: [
+            { rule: "read", path: locked, typed: locked },
+            { rule: "hide", path: hidden, typed: hidden },
+          ],
+        })
       // Without this, a sandbox that cannot start would pass for one that refuses.
       const control = await ruled(`cat "${locked}" && printf x > "${root}/run/open"`)
       const reads = [await ruled(`cat "${hidden}/key"`), await ruled(`mv "${root}/run" "${root}/moved"`)]
@@ -1432,6 +1606,38 @@ export namespace Sandbox {
             pass: control === "sandbox probe" && denied.status !== 0,
             detail: denied.status === 0 ? "loopback access succeeded despite backend deny-all" : undefined,
           })
+
+          // Its rule sends the listed name to the server above, so this needs no internet.
+          const proxy = EgressRuntime.open(b, {
+            check: async (host) =>
+              host === "listed.test" ? { addresses: ["127.0.0.1"] } : { refused: `${host} is not listed` },
+          })
+          try {
+            const get = (url: string, flags = "") =>
+              under(`curl -m 5 -sS -f ${flags} ${url} | grep -q "sandbox probe"`, { egress: proxy.route })
+            const listed = await get(`http://listed.test:${server.port}/`)
+            const reached = listed.status === 0
+            checks.push({
+              name: "a listed host is reached through the proxy",
+              pass: reached,
+              detail: reached ? undefined : firstLine(listed.stderr),
+            })
+            // Each needs the one above, or a proxy that does not work would pass for one that refuses.
+            const other = await get(`http://other.test:${server.port}/`)
+            checks.push({
+              name: "a host that is not listed is refused",
+              pass: reached && other.status !== 0,
+              detail: other.status === 0 ? "the proxy let it through" : undefined,
+            })
+            const past = await get(target, "--noproxy '*'")
+            checks.push({
+              name: "a connection past the proxy is refused",
+              pass: reached && past.status !== 0,
+              detail: past.status === 0 ? "the command reached a server without the proxy" : undefined,
+            })
+          } finally {
+            proxy.stop()
+          }
         } finally {
           server.stop(true)
         }

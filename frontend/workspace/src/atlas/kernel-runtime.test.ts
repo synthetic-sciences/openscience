@@ -137,7 +137,7 @@ describe("kernel runtime presentation", () => {
   })
 
   test("states network reach on its own, with an open network as the notable case", () => {
-    const sandboxed = (network: "deny" | "allow", enforced = true) =>
+    const sandboxed = (network: "deny" | "allow" | "allowlist", enforced = true) =>
       kernel({
         environment: {
           cwd: "/work/project",
@@ -150,6 +150,10 @@ describe("kernel runtime presentation", () => {
     expect(kernelNetworkTone(sandboxed("deny"))).toBe("muted")
     expect(kernelNetworkLabel(sandboxed("allow"))).toBe("Network allowed")
     expect(kernelNetworkTone(sandboxed("allow"))).toBe("pending")
+
+    expect(kernelNetworkLabel(sandboxed("allowlist"))).toBe("Network limited to listed hosts")
+    expect(kernelNetworkTone(sandboxed("allowlist"))).toBe("pending")
+    expect(kernelNetworkLabel(sandboxed("allowlist", false))).toBe("Network allowed")
 
     // A sandbox that was asked for but never took hold does not block anything,
     // whatever its recorded network setting says.

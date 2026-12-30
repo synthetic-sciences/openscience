@@ -1,6 +1,6 @@
 import type { Component, JSX } from "solid-js"
 import { createMemo, splitProps } from "solid-js"
-import sprite from "./file-icons/sprite.svg"
+import sprite from "./file-icons/sprite.svg?no-inline"
 import type { IconName } from "./file-icons/types"
 
 export type FileIconProps = JSX.GSVGAttributes<SVGSVGElement> & {

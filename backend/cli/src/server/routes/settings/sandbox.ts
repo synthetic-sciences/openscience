@@ -10,7 +10,7 @@ const log = Log.create({ service: "settings-sandbox" })
 
 const PatchSchema = z.object({
   enabled: z.boolean().optional(),
-  network: z.enum(["allow", "deny"]).optional(),
+  network: z.enum(["allow", "deny", "allowlist"]).optional(),
   allowWrite: z.array(z.string().trim().min(1).max(4096)).max(64).optional(),
   onUnavailable: z.enum(["warn", "error", "allow"]).optional(),
   requireProjectTrust: z.boolean().optional(),

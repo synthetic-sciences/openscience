@@ -30,7 +30,7 @@ export namespace HostPrograms {
   /** Whether a command can change where `value` leads: it, a folder above it or
    * any link on the way is in a folder that commands can write in. The real
    * spelling counts as well: on macOS, `/Users/Me` and `/users/me` are one folder. */
-  function writable(value: string) {
+  export function writable(value: string) {
     if (!path.isAbsolute(value)) return true
     const within = (at: string) => [...state.roots].some((root) => Filesystem.contains(root, at))
     const split = (at: string) => at.split(path.sep).filter((part) => part && part !== ".")
@@ -111,6 +111,13 @@ export namespace HostPrograms {
       if (file && trusted(file)) return file
     }
     return null
+  }
+
+  /** The folders of these PATHs that no command can change, for a sandboxed
+   * command that carries a login. */
+  export function fixedPath(...paths: (string | undefined)[]) {
+    const folders = paths.flatMap((value) => value?.split(path.delimiter) ?? []).filter(Boolean)
+    return [...new Set(folders)].filter((folder) => !writable(folder) && !leading(folder)).join(path.delimiter)
   }
 
   /** Whether the program at `file` may run outside the sandbox. */

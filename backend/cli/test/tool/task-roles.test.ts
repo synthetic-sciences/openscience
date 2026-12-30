@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import z from "zod"
+import { Tool } from "../../src/tool/tool"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -166,7 +166,7 @@ async function surface(subagents: Record<string, unknown>) {
   let result: { description: string; schema: unknown } | undefined
   await fixture({ subagents }, async () => {
     const tool = await TaskTool.init()
-    result = { description: tool.description, schema: z.toJSONSchema(tool.parameters) }
+    result = { description: tool.description, schema: Tool.schema(tool.parameters) }
   })
   return result!
 }

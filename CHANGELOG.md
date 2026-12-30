@@ -16,12 +16,46 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - When you deny such a check, OpenScience no longer asks for it again in the same turn.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
+- **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
+- On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
+
+- In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
+
+- The JSON output of `openscience run` has the events `job_started`, with the process ID, and `job_ended` for compute jobs on this computer. A program that started the run can see that a silent run still has a working job.
+
+- `openscience run` stays open for a compute job that the agent started, also when the agent ends its turn without waiting for the job. Before, the run ended as completed and stopped the job, and its result was lost. A subagent is now told to wait for its own compute jobs, so the main agent gets the result in its report.
+
+- `openscience run --stdin-messages` lets the program that started a run send more messages to its main agent while it works, one JSON object per line. The JSON output says for each message whether it was accepted or came too late.
+
+- Settings has a **Subagents** page for worker models, limits and messages between agents. They were at the end of **General**.
+
+- Experimental, off by default: a main agent and its workers can send messages to each other while they work. Each direction (main agent to subagents, subagents to main agent, between subagents) has its own switch in **Settings → Subagents** and its own field in `experimental.agent_messages`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.
+
+- Local tools wait for the model provider to finish its reply safely before starting. If the reply stalls or you press Stop before that point, pending calls are marked as unstarted. Stop still cancels a running tool.
+- A tool call no longer runs when the provider ends its reply without a known finish reason, because a lost connection looks the same. The turn stops with an explanation. A tool call in a reply that was cut off at the output limit, or that the provider ended with an error, does not run either. For a custom provider that never sends a finish reason, set `requireStreamCompletion` to `false` in its options.
 - On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
+
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.
 - Security: the bundled skills no longer give `pip`, `conda` or `npm` commands that install packages by name, apart from a few deployment examples and pinned tool setups. Some of those names did not exist on PyPI, or belonged to someone else, so anyone could have registered one and had the agent install it. The skills and the agent's own instructions now tell it to confirm a package's official name first.
 
 - The agent can find and read everything said in a project's past sessions. `recall` now also searches the steps on the way to an answer, can search inside one session, and opens a session at any message. Long results say how much is left and how to continue, so an early finding in a long task is no longer lost.
 - `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.
+
+- Commands can reach a list of hosts and nothing else. `openscience run --sandbox-allow-host pypi.org` sets the list for one run, also with `--auto-approve`. For all sessions, choose **Only listed hosts** in Settings → Sandbox: commands then reach the hosts on the Network page without an approval card, and other hosts still ask. All service groups on that page are on until you switch them off. This computer, the local network and cloud metadata addresses stay closed. The default does not change: commands have no network until you approve it.
+
+- `openscience run --deny modal` takes a permission away for one run, and no setting, agent rule or approval gives it back. Repeat it for more names. `--sandbox-allow-host none` closes the network of commands completely. A run with `--deny` or a `--sandbox-*` option also leaves out folders that you connected or approved before.
+
+- `openscience run --sandbox-env NAME=VALUE` gives a variable to the commands of one run, and `--sandbox-path <folder>` puts a folder first in their `PATH`. Before, commands got neither, so a program that starts OpenScience could not choose which Python or tool they use.
+
+- An approved network command gives this computer's GitHub, Hugging Face and SSH logins only to `git`, `gh`, `hf`, `ssh`, `scp` and `rsync`, each its own, and only when no other program is in the command. An option or a variable that makes such a program start another one also stops the login, and git hooks that a project keeps in its own folder (husky) do not run in a command that has one. The agent is told when a login or a hook was left out. An install from a private GitHub repository (`pip install git+https://…`) therefore no longer gets your login: clone the repository first, then install from that folder. Before, every program in it got them, for example the build script of a package, or a `git` that a project folder in `PATH` put first.
+
+- An agent file in `.openscience/agent/` with a field that is not valid no longer stops OpenScience for the whole project. That agent is left out, and `openscience run` shows a warning, also as a `warning` event with `--format json`. `openscience run --agent` stops when it names such an agent. A file that changes a built-in agent must still be valid.
+
+- When something outside the agent stops a command, for example a change of the sandbox settings, the agent now reads that the command did not finish. Before, it saw an empty result that looked like a success.
+
+- In the sandbox, the caches of commands no longer appear in the project's `git status`.
+
+- Web tools no longer open a page at this computer's own public address, or at the Azure platform address `168.63.129.16`.
 
 - Connecting another folder to a conversation no longer cancels its running SSH or Modal job.
 

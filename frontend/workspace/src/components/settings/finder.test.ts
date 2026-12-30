@@ -4,7 +4,9 @@ import { findPanel, type SettingsPanelId } from "./registry"
 
 const locate = (query: string) => findSettings(query, (id: SettingsPanelId) => findPanel(id).title)
 test("intent searches resolve to the control and its owner", () => {
-  expect(locate("worker model")[0]).toMatchObject({ id: "general", anchor: "subagent-defaults" })
+  expect(locate("worker model")[0]).toMatchObject({ id: "subagents", anchor: "subagent-defaults" })
+  expect(locate("bounded runs")[0]).toMatchObject({ id: "subagents", anchor: "subagent-limits" })
+  expect(locate("messages between agents")[0]).toMatchObject({ id: "subagents", anchor: "agent-messages" })
   expect(locate("wallet")[0]).toMatchObject({ id: "ace", anchor: "funding-workspace" })
   expect(locate("NVIDIA key")[0]).toMatchObject({ id: "credentials", anchor: "nvidia-credential" })
   expect(locate("Exa key")[0]).toMatchObject({ id: "credentials", anchor: "exa-credential" })
@@ -28,7 +30,7 @@ test("appearance, audio and release queries locate the corresponding General sec
   expect(locate("Show names in alerts")[0]?.anchor).toBe("notifications")
   expect(locate("Approvals and questions")[0]?.anchor).toBe("notifications")
   expect(locate("Permission requests")[0]?.anchor).toBe("sounds")
-  expect(locate("Subagents")[0]?.anchor).toBe("subagent-defaults")
+  expect(locate("Subagents")[0]?.id).toBe("subagents")
   expect(locate("Cloud sandboxes")[0]).toMatchObject({ id: "compute", anchor: "compute-sandboxes" })
   expect(locate("lock screen")[0]).toMatchObject({ id: "general", anchor: "notifications" })
   expect(locate("notifications")[0]).toMatchObject({ id: "general", anchor: "notifications" })

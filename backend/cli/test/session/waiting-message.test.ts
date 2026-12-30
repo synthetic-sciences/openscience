@@ -185,6 +185,40 @@ test.each(routes)(
   20_000,
 )
 
+test("a queued turn can receive a message from another agent after the first turn fails", async () => {
+  const fail = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  using fake = provider(async (call) => {
+    if (call === 1) {
+      await fail.promise
+      return Response.json({ error: { message: "Bad request", type: "invalid_request_error" } }, { status: 400 })
+    }
+    if (call === 2) await finish.promise
+    return answer(`Answer ${call}`)
+  })
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const session = await Session.create({ workspace: "project" })
+      const first = send(session.id, "First question.")
+      await until("the first request", () => fake.requests.length === 1)
+      const second = send(session.id, "Second question.")
+      await saved(session.id, "Second question.")
+      fail.resolve()
+      await until("the queued request", () => fake.requests.length === 2)
+      const id = await SessionPrompt.tell({ sessionID: session.id, text: "Worker result" })
+      finish.resolve()
+      await Promise.all([first, second])
+
+      expect(id).toBeDefined()
+      expect(fake.requests).toHaveLength(3)
+      expect(JSON.stringify(fake.requests[2])).toContain("Worker result")
+    },
+  })
+}, 20_000)
+
 test("Stop does not start a message that waited", async () => {
   using fake = provider(() => new Promise<Response>(() => {}))
   await using tmp = await tmpdir({ git: true, config: fake.config })

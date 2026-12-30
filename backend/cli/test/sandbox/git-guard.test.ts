@@ -38,6 +38,26 @@ async function sandboxed(command: string, cwd: string, workspace: string[], extr
   }
 }
 
+live("a sandbox that starts slowly still has its placeholder after an earlier one ended", async () => {
+  if (process.platform !== "linux") return
+  await using tmp = await tmpdir()
+  const repo = await repository(tmp.path)
+  const wrap = () => Sandbox.wrapArgv({ file: "/bin/sh", args: ["-c", "echo ok"], workspace: [repo.main], options })
+  const slow = wrap()
+  try {
+    // A busy computer: a compute job takes longer than a second from choosing
+    // its mounts to making them, while another command ends.
+    Sandbox.cleanup(wrap())
+    await Bun.sleep(2_500)
+    const proc = Bun.spawn([slow.file, ...slow.args], { cwd: repo.main, stdout: "pipe", stderr: "pipe" })
+    expect(await new Response(proc.stderr).text()).toBe("")
+    expect(await proc.exited).toBe(0)
+  } finally {
+    Sandbox.cleanup(slow)
+    GitGuard.sweep(true)
+  }
+})
+
 describe("GitGuard.paths", () => {
   test("covers the checkout, its shared directory and every linked worktree", async () => {
     await using tmp = await tmpdir()

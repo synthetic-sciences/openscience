@@ -35,6 +35,24 @@ openscience run --format json --auto-approve --workspace project \
 
 Use a clearly scoped project and request. The command's ability to run still depends on installed tools, account access, and applicable policy.
 
+## Send messages to a running task
+
+With `--stdin-messages`, a program that started the run can write to its main agent while it works, for example to correct it. Write one JSON object per line to the standard input of the run. `id` is optional and is your own name for the message.
+
+```text
+{"id": "1", "message": "Use data_2025.csv, not data_2024.csv."}
+```
+
+The agent reads the message in its next step, as a further request from you. With `--format json`, the run writes one `message` event for each line, with your `id` and a `status`:
+
+| Status     | Meaning                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `accepted` | The agent has the message. The run does not end before the agent answers it, unless `--deadline` or an error ends it.              |
+| `too_late` | The run was already ending. The agent did not get the message.                            |
+| `failed`   | The line is not valid, or the message could not be saved. `error` gives the reason.        |
+
+`done` is always the last event. A message that has no `message` event before `done` did not reach the agent. An open standard input does not keep the run alive. Give the first request as an argument: with this option, the run does not add its standard input to that request. The option does not work with `--attach`.
+
 ## Set which files a run can reach
 
 A run starts with access to its project folder and its scratch folder. It asks before it uses another folder, and **`--auto-approve` says yes to those requests**, so a folder that you do not name is not blocked. These options of `openscience run` set the access to a path for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it.
@@ -57,11 +75,11 @@ openscience run --auto-approve \
 To limit a run to the project, its scratch folder and the paths you name, deny every other folder:
 
 ```bash
-OPENSCIENCE_PERMISSION='{"external_directory":"deny"}' \
-  openscience run --auto-approve --sandbox-read /data/task "Improve the model"
+openscience run --auto-approve --deny external_directory \
+  --sandbox-read /data/task "Improve the model"
 ```
 
-Folders that you already approved for the project or connected in the app stay open. To be sure, give the run its own data folder with `OPENSCIENCE_DATA_DIR`. An `ask` or `allow` rule for `external_directory` in an agent's own settings also wins over this rule. Use `--sandbox-hide` for a folder that must stay private in every case.
+Folders that you approved or connected before the run stay closed.
 
 The rules apply to commands, notebooks, file tools, local compute jobs and delegated workers. No approval card appears for these paths. When one path is inside another, `--sandbox-hide` always wins; otherwise the most specific path wins. A folder approved during the run never makes a `--sandbox-read` path writable.
 
@@ -80,6 +98,91 @@ Know these limits:
 - A hidden file that was committed is still readable in the git history.
 - An approved network command can reach other servers on this computer, which do not know these rules.
 
+## Set which hosts a run can reach
+
+A command in a run has no network until a request is approved, and **`--auto-approve` approves each request**, which gives that command the full network. To limit a run to hosts that you name, use `--sandbox-allow-host`. You can repeat it.
+
+```bash
+openscience run --auto-approve \
+  --sandbox-allow-host pypi.org \
+  --sandbox-allow-host files.pythonhosted.org \
+  --sandbox-allow-host "*.example.org" \
+  --sandbox-allow-host data.example.com:8443 \
+  "Install the package and download the data"
+```
+
+| Value                   | What it opens                                                      |
+| ----------------------- | ------------------------------------------------------------------ |
+| `pypi.org`              | Only this host, on ports 80 and 443. Its subdomains stay closed.   |
+| `*.example.org`         | All subdomains, on ports 80 and 443, but not `example.org` itself. |
+| `data.example.com:8443` | This host on this port only.                                       |
+
+The list applies to commands, notebooks, local compute jobs and delegated workers. No approval card appears, no approval can open another host, and commands do not get this computer's GitHub, Hugging Face or SSH logins. A host that is blocked in **Settings → Network** stays closed. This computer, the local network and cloud metadata addresses always stay closed. The agent's own web tools, SSH jobs and Modal jobs do not use this list.
+
+The run does not start when an entry is an IP address, a URL, a local name or `*` alone, when the sandbox is off or not available, when an administrator sets the network of commands to `deny`, on Windows, or with `--attach`. Like the paths, the hosts are not saved: give the options again to continue the session.
+
+To use one list for all your sessions, see [Network commands and publishing](/openscience/permissions#network-commands-and-publishing). Know these limits for both:
+
+- A command can send data to a host on the list. With `github.com` on the list, it can write to any repository that it has a login for.
+- Variables that you export, such as `GH_TOKEN`, and keys that you save for commands are in the environment of each command.
+- Some hosts share their servers with other sites (a CDN). A listed host of this kind can also serve those sites.
+- Programs must use the proxy that `HTTPS_PROXY` names. `ssh`, `git` over SSH, and programs that ignore the proxy have no network. Use HTTPS addresses for `git`.
+- When OpenScience stops, a local job that continues in the background loses its network.
+- A network that needs a company or university proxy is not supported yet.
+
+To close the network completely, use `--sandbox-allow-host none`. Commands then reach no host, and no approval changes that.
+
+## Take permissions away from a run
+
+`--deny` takes a permission away for the whole run. You can repeat it. No setting, agent rule, saved approval or `--auto-approve` gives it back, and delegated workers do not have it either.
+
+```bash
+openscience run --auto-approve \
+  --sandbox-allow-host none \
+  --deny modal --deny remote_compute --deny provider_compute \
+  --deny webfetch --deny external_directory \
+  "Do the task in TASK.md"
+```
+
+| Name                                    | What it stops                                                         |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `modal`                                 | Modal jobs                                                            |
+| `remote_compute`                        | SSH jobs and remote scientific capabilities                           |
+| `provider_compute`                      | The compute tool of other providers                                   |
+| `task`                                  | Delegated workers                                                     |
+| `webfetch`                              | Opening web pages                                                     |
+| `external_directory`                    | New folders that the agent asks for                                   |
+| `websearch`, `codesearch`, `literature` | Searches on the web, in code and in papers                            |
+| `generate_image`                        | Images from an image service                                          |
+| `drive_source`, `github_source`         | Files from a connected Google Drive or GitHub account                 |
+| `mcp`                                   | All tools of your MCP servers                                         |
+| `network`                               | The network of commands, also for the hosts in **Settings → Network** |
+
+`--sandbox-allow-host none` closes the network of commands only. For a run that must reach nothing but its model provider, also deny `modal`, `remote_compute`, `provider_compute`, `webfetch`, `websearch`, `codesearch`, `literature`, `generate_image`, `drive_source`, `github_source` and `mcp`.
+
+### Variables and programs for commands
+
+Commands do not get the variables of the program that starts OpenScience, and OpenScience's own Python comes first in their `PATH`. To give them a variable, or to put a folder first in `PATH`, use these options. You can repeat both.
+
+```bash
+openscience run --auto-approve \
+  --sandbox-env VIRTUAL_ENV=/work/project/.venv \
+  --sandbox-path /work/project/.venv/bin \
+  -- "Run the tests"
+```
+
+They apply to commands, notebooks, local compute jobs and delegated workers, not to jobs on Modal or over SSH. The first `--sandbox-path` comes first. It gives no access: a folder outside the project also needs `--sandbox-read`. A command that was approved for the network skips each folder that commands can write in, because such a command can use your Git login.
+
+A run cannot set `PATH`, `HOME`, `SHELL`, the temporary folder, the variables that load code into every program (`LD_*`, `DYLD_*`, `BASH_ENV`), `GIT_*`, `OPENSCIENCE_*`, or proxy and certificate variables. Names that look like a secret, such as `HF_TOKEN`, are refused too, because other programs on the computer can read a command line.
+
+To choose how much a run uses delegated workers, use `--delegation`; `--delegation off` makes it work alone. Delegated workers have the same limits as the run.
+
+An unknown name stops the run, and the error lists all names. The names cover OpenScience's own tools: to stop a shell command such as `ssh` or `modal run`, close the network too. Like the other limits, `--deny` needs the sandbox, does not work with `--attach`, and must be given again to continue the session.
+
+## Folders from earlier approvals
+
+A run with `--deny` or any `--sandbox-*` option uses the project folder, its own session folder and the folders in its options. It leaves out folders that you connected or approved before. With `--auto-approve`, a new folder still opens when the agent asks for it, unless you add `--deny external_directory`.
+
 ## Read events
 
 Each event has `type`, `timestamp` in milliseconds, and `sessionID`. Events from a worker session carry that session's id and a `parentID` naming the session that dispatched it; root events have no `parentID`.
@@ -93,6 +196,9 @@ Each event has `type`, `timestamp` in milliseconds, and `sessionID`. Events from
 | `tool_use`                   | A completed or failed tool call; inspect `part.state.status`. A `task` result carries the worker's answer in a `<task_result>` envelope.                         |
 | `permission`                 | The permission request and reply.                                                                                                                                |
 | `question`                   | A question the run answered on the agent's behalf, with the answers.                                                                                             |
+| `warning`                    | A `message` about something that did not stop the run, such as an agent file that is not valid, with its `path`.                                                 |
+| `job_started` | A compute job started on this computer: its `id` and `pid`, the process ID on the host. |
+| `job_ended` | That job ended: its `id` and `status` (`succeeded`, `failed`, `cancelled` or `interrupted`). A job that still runs when the run ends is stopped without this event. |
 | `error`                      | An error name and data.                                                                                                                                          |
 | `done`                       | Final `status`, `exitCode`, the root session's `tokens` and `cost`, and `children`: one entry per worker session with its `agent`, `model`, `tokens` and `cost`. |
 

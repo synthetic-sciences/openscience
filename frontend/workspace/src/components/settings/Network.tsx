@@ -203,7 +203,8 @@ export default function Network() {
               title="Access policy"
               description={
                 <>
-                  Web fetches and science connectors follow this policy.
+                  Web fetches and science connectors follow this policy. If Sandbox is set to “Only listed hosts”,
+                  commands always follow the domain list, also when this switch is off.
                   <span class="settings-network-save-state" role="status" aria-live="polite">
                     {saving() ? " Saving…" : ""}
                   </span>

@@ -61,7 +61,7 @@ export namespace ExecutionAuthority {
     writable: z.array(z.string()),
     sandbox: z.object({
       enabled: z.boolean(),
-      network: z.enum(["allow", "deny"]),
+      network: z.enum(["allow", "deny", "allowlist"]),
       allowWrite: z.array(z.string()),
       onUnavailable: z.enum(["warn", "error", "allow"]),
       requireProjectTrust: z.boolean().default(false),

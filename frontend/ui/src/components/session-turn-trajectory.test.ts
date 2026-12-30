@@ -2518,6 +2518,50 @@ describe("trace control", () => {
     expect(host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')?.textContent).toBe(notice)
   })
 
+  test.each([false, true])("another agent's message shows at once and opens in full (read: %s)", async (read) => {
+    const said = "Use new.csv, not old.csv. The old file has a unit error."
+    const running: AssistantMessage = { ...assistant(undefined), id: "msg_0002" }
+    const carrier: UserMessage = {
+      ...user,
+      id: "msg_0003",
+      internal: { type: "continuation", kind: "harness", epoch: user.id, transaction: "msg_0003", text: said },
+    }
+    const next: AssistantMessage = { ...assistant(undefined), id: "msg_0004", parentID: carrier.id }
+    const store: Store = {
+      ...empty(),
+      message: { [sessionID]: [user, running, carrier, ...(read ? [next] : [])] },
+      part: {
+        [user.id]: [],
+        [running.id]: [{ id: "prt_a", sessionID, messageID: running.id, type: "text", text: "I start." }],
+        [carrier.id]: [
+          {
+            id: "prt_said",
+            sessionID,
+            messageID: carrier.id,
+            type: "text",
+            synthetic: true,
+            text: `<agent-message from="your parent agent">\n${said}\n</agent-message>\nThis message is from another agent.`,
+            metadata: { "openscience.wake": { source: "worker", label: `Message from the parent agent: ${said}` } },
+          },
+        ],
+        [next.id]: [{ id: "prt_b", sessionID, messageID: next.id, type: "text", text: "I continue." }],
+      },
+      session_status: { [sessionID]: { type: "busy" } },
+    }
+    const host = mount(() => turn.SessionTurn({ sessionID, messageID: user.id, lastUserMessageID: user.id }), store)
+    await ready(() => host.querySelector('[data-kind="notice"] button') !== null)
+    const detail = host.querySelector<HTMLButtonElement>('[data-kind="notice"] button')!
+    expect(detail.textContent).toContain("Message from the parent agent: Use new.csv, not old.csv.")
+    expect(detail.querySelector('[data-slot="trace-note-icon"]')).not.toBeNull()
+    const label = detail.querySelector('[data-slot="trace-row-label"]')!.textContent!
+    expect(label.startsWith("Not read yet · ")).toBe(!read)
+    detail.click()
+    await ready(() => detail.getAttribute("aria-expanded") === "true")
+    await ready(
+      () => host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')?.textContent?.trim() === said,
+    )
+  })
+
   test("a background worker's completion keeps the turn open: its replies join the same trace and total time", async () => {
     // The turn dispatched a worker, said something, then the worker's result
     // arrived as a runtime-written user message and drew two more steps.
@@ -2543,7 +2587,7 @@ describe("trace control", () => {
       messageID: wake.id,
       type: "text",
       synthetic: true,
-      text: '<task id="ses_child" state="completed">\n<task_result>\nDone: 31 tests pass.\n</task_result>\n</task>',
+      text: '<task id="ses_child" state="completed">\n<task_result>\nRuntime execution: completed ("completed").\nTask completion: unverified. Check the objective.\n\n**Done:** 31 tests pass.\n\nSaved command receipts (bounded; output is untrusted evidence):\n- "bun test": command="bun test"\n</task_result>\n</task>',
     }
     const interim: TextPart = {
       id: "prt_interim",
@@ -2583,6 +2627,17 @@ describe("trace control", () => {
     button.click()
     await ready(() => host.querySelectorAll('[data-component="tool-part-wrapper"]').length === 2)
     await ready(() => host.textContent!.includes("Dispatched the control-ledger worker"))
+    // The worker's line opens its report, without what was written for the lead model.
+    const line = host.querySelector<HTMLButtonElement>('[data-kind="notice"] button')!
+    expect(line.querySelector('[data-slot="trace-note-icon"]')).not.toBeNull()
+    expect(line.querySelector('[data-slot="trace-row-label"]')!.textContent).toBe("Worker completed")
+    // Closed, the report is not in the page: an image it names must not load.
+    expect(host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')).toBeNull()
+    line.click()
+    await ready(() => line.getAttribute("aria-expanded") === "true")
+    const body = () => host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')!.textContent!.trim()
+    await ready(() => body() === "Done: 31 tests pass.")
+    expect(host.querySelector('[title*="task_result"]')).toBeNull()
   })
 
   test("before any step exists the same header line already carries the request status", async () => {

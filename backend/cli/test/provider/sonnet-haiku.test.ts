@@ -69,7 +69,9 @@ test.each(models)(
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        requests.push(await request.json())
+        const body = await request.json()
+        requests.push(body)
+        const forced = body.tool_choice?.type === "any"
         return Response.json(
           native
             ? {
@@ -77,8 +79,10 @@ test.each(models)(
                 id: "msg_fixture",
                 model: id,
                 role: "assistant",
-                stop_reason: "end_turn",
-                content: [{ type: "text", text: "ok" }],
+                stop_reason: forced ? "tool_use" : "end_turn",
+                content: forced
+                  ? [{ type: "tool_use", id: "toolu_probe", name: "probe", input: {} }]
+                  : [{ type: "text", text: "ok" }],
                 usage: { input_tokens: 10, output_tokens: 1 },
               }
             : { choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "ok" } }] },
@@ -133,7 +137,8 @@ test.each(models)(
             for (const body of requests)
               for (const param of ["temperature", "top_k", "top_p"]) expect(body[param]).toBeUndefined()
             if (haiku) {
-              await send(options, true)
+              const result = await send(options, true)
+              expect(result.toolCalls[0]?.toolName).toBe("probe")
               expect(requests.at(-1)?.tool_choice).toMatchObject({ type: "any" })
             } else {
               await expect(send(options, true)).rejects.toThrow("does not support forced tool selection")

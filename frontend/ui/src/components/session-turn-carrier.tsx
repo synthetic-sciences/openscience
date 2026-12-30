@@ -38,6 +38,12 @@ export function wakeLabel(part: Extract<Part, { type: "text" }>): string | undef
   return legacy[2] ? `Compute job ${legacy[2]} ${legacy[3]}` : part.text.split(/(?<=\.)\s/)[0]
 }
 
+/** What another agent wrote to this one, or undefined for any other text. */
+export function agentMessage(part: Extract<Part, { type: "text" }>): string | undefined {
+  if (!part.synthetic) return
+  return /^\s*<agent-message\b[^>]*>\n([\s\S]*)\n<\/agent-message>/.exec(part.text)?.[1]
+}
+
 /** The user message that opened the turn a message belongs to: itself for a
  * real request, the nearest earlier real request for a carrier. */
 export function turnOpener(

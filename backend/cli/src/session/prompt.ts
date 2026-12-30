@@ -138,7 +138,7 @@ export namespace SessionPrompt {
   export function toolInputSchema(model: Provider.Model, item: Tool.Contract & { id: string }) {
     // A model supplies input; defaults and transforms belong to validation.
     // Output schemas incorrectly mark defaulted input fields as required.
-    const schema = ProviderTransform.schema(model, z.toJSONSchema(item.parameters, { io: "input" }))
+    const schema = ProviderTransform.schema(model, Tool.schema(item.parameters))
     return jsonSchema(schema as any, {
       validate(args) {
         return Tool.validate(item.id, item, args)
@@ -229,6 +229,12 @@ export namespace SessionPrompt {
           asked?: string
           /** Messages that are being saved for this loop. */
           joining?: Promise<unknown>
+          /** Messages from other agents that the loop has not read yet. */
+          told?: Promise<unknown>
+          /** A tool of the current step waits for such a message. */
+          heard?: PromiseWithResolvers<boolean>
+          /** The loop has read its last message; only its cleanup is left. */
+          ended?: boolean
         }
       > = {}
       return data
@@ -346,9 +352,9 @@ export namespace SessionPrompt {
    */
   export async function resumeInterrupted(now = Date.now()) {
     const resumed: string[] = []
-    // Another session must not work with the extra folders of this run. Nothing
+    // Another session must not work with the extra folders and hosts of this run. Nothing
     // is closed, so a process without them still picks it up.
-    if (RunPaths.active()) return resumed
+    if (RunPaths.flagged()) return resumed
     for await (const session of Session.list()) {
       if (state()[session.id] || pending().has(session.id)) continue
       if (now - session.time.updated > RESUME_WINDOW_MS) continue
@@ -738,6 +744,44 @@ export namespace SessionPrompt {
       text: input.text,
     } satisfies MessageV2.TextPart)
     return message
+  }
+
+  /** Give a working session a message from another agent. Its loop reads it in
+   * the next step, also when it is just giving its last answer. Returns the
+   * message id, or undefined when the session does not work (any more). */
+  export async function tell(input: { sessionID: string; text: string; metadata?: Record<string, unknown> }) {
+    const active = state()[input.sessionID]
+    if (!active || active.ended || active.abort.signal.aborted) return
+    const written = (async () => {
+      for await (const item of MessageV2.stream(input.sessionID)) {
+        if (item.info.role !== "user") continue
+        const user = item.info
+        const epoch = SessionLoopState.messageEpoch(user) ?? user.id
+        const message = await enqueue({ user, kind: "harness", epoch, text: input.text, metadata: input.metadata })
+        return message.id
+      }
+    })()
+    active.told = Promise.allSettled([active.told, written])
+    active.heard?.resolve(true)
+    return written
+  }
+
+  /** Wait until another agent has written to this running session. False when
+   * nothing came in time; rejects when the turn is stopped. */
+  export async function heard(input: { sessionID: string; abort: AbortSignal; timeout: number }) {
+    const active = state()[input.sessionID]
+    if (!active) return false
+    if (active.told) return true
+    const waiting = (active.heard ??= Promise.withResolvers<boolean>())
+    const limit = AbortSignal.any([input.abort, AbortSignal.timeout(input.timeout)])
+    const stop = () => waiting.resolve(false)
+    limit.addEventListener("abort", stop, { once: true })
+    if (limit.aborted) stop()
+    const result = await waiting.promise
+    limit.removeEventListener("abort", stop)
+    if (active.heard === waiting) active.heard = undefined
+    input.abort.throwIfAborted()
+    return result
   }
 
   /** Skills whose instructions a completed skill load already put into this
@@ -1130,6 +1174,10 @@ export namespace SessionPrompt {
       SessionStatus.set(sessionID, { type: "busy" })
       log.info("loop", { step, sessionID })
       if (abort.aborted) break
+      const active = state()[sessionID]
+      const incoming = active?.told
+      if (active) active.told = undefined
+      await incoming
       let msgs = await readMessages()
 
       let lastUser: MessageV2.User | undefined
@@ -1179,7 +1227,6 @@ export namespace SessionPrompt {
 
       if (!lastUser) throw new Error("No user message found in stream. This should never happen.")
       const user = lastUser
-      const active = state()[sessionID]
       if (active?.abort.signal === abort) active.read = user.id
       const current = SessionLoopState.messageEpoch(user)
       if (current && current !== epoch) {
@@ -1362,6 +1409,8 @@ export namespace SessionPrompt {
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
         }
+        // Another agent wrote while this answer was being finished.
+        if (state()[sessionID]?.told) continue
         log.info("exiting loop", { sessionID, bareMode })
         break
       }
@@ -2232,7 +2281,7 @@ export namespace SessionPrompt {
           system: turnSystem,
           // Older media becomes text placeholders to bound the input window.
           messages: SystemPrompt.withSessionContext(
-            MessageV2.toModelMessages(sessionMessages, model, {
+            await MessageV2.toModelMessages(sessionMessages, model, {
               keepRecentImages: SessionCompaction.recentImages(config),
               imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
               reduceInputs: config.compaction?.pruneInputs === true,
@@ -2272,11 +2321,13 @@ export namespace SessionPrompt {
             finish,
           )
         }
-        if (finish.message) {
+        if (finish.message && !abort.aborted) {
           harnessInjections++
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
         }
+        // Another agent wrote meanwhile, and was told that it is read.
+        if (state()[sessionID]?.told) continue
         break
       }
       if (result === "stop") break
@@ -2316,6 +2367,9 @@ export namespace SessionPrompt {
       if (result === "compact") await armedCompact()
       continue
     }
+    // No await may come between the check above and this: `tell` relies on it.
+    const ending = state()[sessionID]
+    if (ending?.abort.signal === abort) ending.ended = true
     const item = await (async () => {
       for (const delay of [0, 5, 20]) {
         if (delay) await Bun.sleep(delay)
@@ -2397,7 +2451,10 @@ export namespace SessionPrompt {
       if (abort.aborted || !active) return item
       // A message that came after the loop's last read gets its own answer, also
       // when the turn before it failed.
-      if (active.asked && active.asked > (active.read ?? "")) continue
+      if (active.asked && active.asked > (active.read ?? "")) {
+        active.ended = false
+        continue
+      }
       for (const waiting of active.callbacks.splice(0)) waiting.resolve(item)
       return item
     }
@@ -2659,7 +2716,7 @@ export namespace SessionPrompt {
         async execute(args, options) {
           const ctx = context(args, options)
           return input.processor.executeTool(options.toolCallId, item.id, args, async () => {
-            await input.processor.guardRepeat(item.id, args, ctx.ask)
+            await input.processor.guardRepeat(options.toolCallId, item.id, args, ctx.ask)
             return item.execute(args, ctx)
           })
         },
@@ -2682,7 +2739,7 @@ export namespace SessionPrompt {
       item.execute = async (args, opts) => {
         const ctx = context(args, opts)
         return input.processor.executeTool(opts.toolCallId, key, args, async () => {
-          await input.processor.guardRepeat(key, args, ctx.ask)
+          await input.processor.guardRepeat(opts.toolCallId, key, args, ctx.ask)
           return PlanMode.run(key, ctx.agent, async () => {
             await Plugin.trigger(
               "tool.execute.before",
@@ -3832,6 +3889,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
         throw new Error("Execution authority changed while the shell command was being prepared; retry it")
       }
       const sandbox = Sandbox.wrapArgv({
+        agent: true,
         file: shell,
         args: args ?? [],
         workspace: current.writable,
@@ -4466,7 +4524,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
           },
           ...(hasOnlySubtaskParts
             ? [{ role: "user" as const, content: subtaskParts.map((p) => p.prompt).join("\n") }]
-            : MessageV2.toModelMessages(input.context, model)),
+            : await MessageV2.toModelMessages(input.context, model)),
         ],
       })
       return result.text

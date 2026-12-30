@@ -323,6 +323,7 @@ class RKernel implements Kernel {
     // kernel runs arbitrary agent-authored code — the same threat model as the
     // bash tool — so it must respect the same boundary.
     const sandboxed = Sandbox.wrapArgv({
+      agent: true,
       file: interpreter.binary,
       args: ["--vanilla", scriptPath],
       workspace,

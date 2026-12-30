@@ -56,7 +56,7 @@ import { createStore } from "solid-js/store"
 import { createAutoScroll } from "../hooks"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { responseText } from "./session-turn-response"
-import { isContinuationCarrier } from "./session-turn-carrier"
+import { agentMessage, isContinuationCarrier } from "./session-turn-carrier"
 import { headerProgress, progressStatus } from "./session-turn-progress"
 import { elapsedLabel, visibleResearchTrace, type ResearchTraceEntry } from "./research-trace"
 import {
@@ -72,7 +72,7 @@ import {
 import { liveActivity } from "./session-turn-live"
 import { recoverable, turnError } from "./session-turn-error"
 import { Collapsible } from "./collapsible"
-import { MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
+import { Markdown, MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
 
 type Translator = (key: UiI18nKey, params?: UiI18nParams) => string
 
@@ -179,6 +179,8 @@ function TraceGroupRow(props: {
   /** `false`: the body alone (a burst of one call). `"label"`: the label
    *  alone, for a phase with nothing to open. */
   header?: boolean | "label"
+  /** From another agent (a message, a worker's report): the row carries the message icon. */
+  message?: boolean
   changes?: { additions: number; deletions: number }
   children: JSX.Element
 }) {
@@ -234,13 +236,19 @@ function TraceGroupRow(props: {
           <Show when={props.live}>
             <Spinner />
           </Show>
+          <Show when={props.message}>
+            <Icon name="comment" size="small" data-slot="trace-note-icon" />
+          </Show>
           <span data-slot="trace-row-label">{props.label}</span>
           <Show when={props.changes}>{(changes) => <DiffChanges changes={changes()} />}</Show>
           <Icon name="chevron-down" size="small" data-slot="trace-row-chevron" />
         </div>
       </Collapsible.Trigger>
       <Collapsible.Content>
-        <div data-slot="trace-group-body">{props.children}</div>
+        <div data-slot="trace-group-body">
+          {/* Another agent's text can name remote images: they load only once the reader opens it. */}
+          <Show when={!props.message || open()}>{props.children}</Show>
+        </div>
       </Collapsible.Content>
     </Collapsible>
   )
@@ -293,8 +301,21 @@ function AssistantTrace(props: {
   })
   // Expanded, the whole trace appears as rows, chronological, with narration
   // in place; collapsed, collapsedTraceRows keeps what the reader needs.
+  // A message from another agent that this one has not read yet has no reply to
+  // stand before, so it closes the trace until the next step reads it.
+  const unread = () => {
+    const last = props.messages.at(-1)
+    if (!props.working || !last) return []
+    return buildTraceRows(
+      (props.carriers ?? [])
+        .filter((carrier) => carrier.id > last.id)
+        .flatMap((carrier) => data.store.part[carrier.id] ?? emptyParts)
+        .filter((part) => part.type === "text" && agentMessage(part) !== undefined)
+        .map((part) => ({ message: last, part })),
+    ).map((row) => (row.kind === "note" ? { ...row, label: `Not read yet · ${row.label}` } : row))
+  }
   const rows = createMemo(() => {
-    const all = buildTraceRows(entries())
+    const all = [...buildTraceRows(entries()), ...unread()]
     if (props.expanded) return all
     return collapsedTraceRows(all, {
       working: props.working,
@@ -378,8 +399,12 @@ function AssistantTrace(props: {
                 const value = () => current() as Extract<TraceRow, { kind: "note" }>
                 if (untrack(value).details || untrack(value).label !== undefined)
                   return (
-                    <TraceGroupRow kind="notice" label={value().label ?? "Tool availability"}>
-                      <div data-slot="trace-note-text">{value().text}</div>
+                    <TraceGroupRow kind="notice" message={value().message} label={value().label ?? "Tool availability"}>
+                      <div data-slot="trace-note-text">
+                        <Show when={value().message} fallback={value().text}>
+                          <Markdown text={value().text} />
+                        </Show>
+                      </div>
                     </TraceGroupRow>
                   )
                 return (

@@ -2,11 +2,14 @@ import fs from "fs"
 import path from "path"
 import { HostPrograms } from "../process/host-programs"
 import { Filesystem } from "../util/filesystem"
+import { EgressRules } from "./egress-rules"
 import { Sandbox } from "./sandbox"
 
 /**
- * Extra sandbox paths for one `openscience run`: what its commands and file
- * tools may read or write beyond the project, and what they must not see.
+ * The sandbox flags of one `openscience run`: what its commands and file tools
+ * may read or write beyond the project, what they must not see, the only hosts
+ * its commands may reach, the permissions it does not have, and the variables
+ * and program folders that its commands get.
  *
  * The run command sets them from its flags and they last as long as the
  * process. Nothing in config, the HTTP API or the environment reaches them, and
@@ -14,6 +17,10 @@ import { Sandbox } from "./sandbox"
  * nobody gave it.
  */
 export namespace RunPaths {
+  /** The options that set the limits of one run, for messages that name them. */
+  export const OPTIONS =
+    "--sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host, --sandbox-env, --sandbox-path and --deny"
+
   export const RULES = ["read", "read-write", "hide"] as const
   export type Rule = (typeof RULES)[number]
 
@@ -48,7 +55,16 @@ export namespace RunPaths {
     }
   }
 
-  const state: { entries?: readonly Entry[]; own: readonly string[] } = { own: [] }
+  const state: {
+    entries?: readonly Entry[]
+    hosts?: readonly EgressRules.Entry[]
+    denied?: ReadonlySet<string>
+    variables?: readonly string[]
+    folders?: readonly string[]
+    own: readonly string[]
+  } = {
+    own: [],
+  }
 
   /** Whether this user could put something else at `link`: by writing in a folder
    * above it, or by first making one that they own writable. Whether commands
@@ -64,9 +80,49 @@ export namespace RunPaths {
     }
   }
 
-  /** Record the flags. Call it once, before project config or plugins load. */
-  export function set(input: Partial<Record<Rule, string[]>>, cwd = process.cwd()) {
-    if (state.entries) throw new Error("The sandbox paths of this run are already set")
+  /** What a caller may not set: what the sandbox and OpenScience set themselves,
+   * what loads other code into every program, and where a login or a
+   * certificate is found. */
+  const RESERVED =
+    /^(HOME|SHELL|ENV|BASH_ENV|ZDOTDIR|IFS|TMP|TEMP|TMPDIR|TMPPREFIX|(LD|DYLD|GIT|OPENSCIENCE)_.*|(.*_)?PROXY|SSL_CERT_(FILE|DIR)|.*_CA_(BUNDLE|CERTS))$/i
+  /** Other users of the computer can read the arguments of a process. */
+  const SECRET = /(^|_)(KEY|APIKEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?)(_|$)/i
+
+  function variable(value: string, index: number, all: string[]) {
+    const [name = ""] = value.split("=", 1)
+    const flag = `--sandbox-env ${name}`
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !value.includes("="))
+      throw new InvalidError(`${flag}: use the form NAME=VALUE.`)
+    if (name.toUpperCase() === "PATH") throw new InvalidError(`${flag}: use --sandbox-path <folder> instead.`)
+    if (RESERVED.test(name)) throw new InvalidError(`${flag}: a run cannot set this variable.`)
+    if (SECRET.test(name))
+      throw new InvalidError(`${flag}: the name looks like a secret, and other programs can read a command line.`)
+    if (all.findIndex((other) => other.startsWith(`${name}=`)) !== index)
+      throw new InvalidError(`${flag}: the variable is given twice.`)
+    return value
+  }
+
+  function folder(value: string, cwd: string) {
+    const typed = path.resolve(cwd, value)
+    const flag = `--sandbox-path ${value}`
+    if (!value || !fs.statSync(typed, { throwIfNoEntry: false })?.isDirectory())
+      throw new InvalidError(`${flag}: there is no such folder.`)
+    if (typed.includes(path.delimiter)) throw new InvalidError(`${flag}: PATH cannot hold a "${path.delimiter}".`)
+    return typed
+  }
+
+  /** Record the flags. Call it once, before project config or plugins load.
+   * A list of `hosts` without a host means that commands reach none. */
+  export function set(
+    input: Partial<Record<Rule, string[]>> & {
+      hosts?: string[]
+      deny?: string[]
+      env?: string[]
+      path?: string[]
+    },
+    cwd = process.cwd(),
+  ) {
+    if (flagged()) throw new Error("The sandbox paths of this run are already set")
     const seen = new Map<string, Rule>()
     const entries = RULES.flatMap((rule) =>
       (input[rule] ?? []).map((value) => {
@@ -87,7 +143,22 @@ export namespace RunPaths {
         return Object.freeze({ rule, path: resolved, typed })
       }),
     )
+    const hosts = input.hosts?.map((value) => {
+      try {
+        return Object.freeze(EgressRules.parse(value))
+      } catch (error) {
+        throw new InvalidError(
+          `--sandbox-allow-host ${value}: ${error instanceof Error ? error.message : String(error)}.`,
+        )
+      }
+    })
+    const variables = input.env?.map(variable)
+    const folders = input.path?.map((value) => folder(value, cwd))
     if (entries.length) state.entries = Object.freeze(entries)
+    if (hosts) state.hosts = Object.freeze(hosts)
+    if (input.deny?.length) state.denied = new Set(input.deny)
+    if (variables?.length) state.variables = Object.freeze(variables)
+    if (folders?.length) state.folders = Object.freeze(folders)
     // Another run may already have written there: start no program from it, from now on.
     HostPrograms.exclude(...entries.filter((entry) => entry.rule === "read-write").map((entry) => entry.typed))
   }
@@ -110,6 +181,39 @@ export namespace RunPaths {
   /** Whether this run has any such path. */
   export function active() {
     return state.entries !== undefined
+  }
+
+  /** The hosts that commands may reach, when the run has a list of its own. */
+  export function hosts(): readonly EgressRules.Entry[] | undefined {
+    return state.hosts
+  }
+
+  /** Whether the run was started without a permission. No setting, agent or
+   * approval gives it back. */
+  export function denied(permission: string) {
+    return state.denied?.has(permission) ?? false
+  }
+
+  /** Whether the commands of this run have no network, whatever is approved. */
+  export function offline() {
+    return state.hosts?.length === 0 || denied("network")
+  }
+
+  /** The variables that the agent's commands get, each as NAME=VALUE. */
+  export function variables(): readonly string[] {
+    return state.variables ?? []
+  }
+
+  /** The folders that come first in the PATH of the agent's commands. */
+  export function folders(): readonly string[] {
+    return state.folders ?? []
+  }
+
+  /** Whether the run has any such flag at all. Only the sandbox can apply them, a
+   * session that had them needs them again, and folders that were approved
+   * before do not count in such a run. */
+  export function flagged() {
+    return Object.entries(state).some(([key, value]) => key !== "own" && value !== undefined)
   }
 
   export function entries(rule: Rule): readonly Entry[] {
@@ -147,6 +251,10 @@ export namespace RunPaths {
   /** Tests only. */
   export function reset() {
     state.entries = undefined
+    state.hosts = undefined
+    state.denied = undefined
+    state.variables = undefined
+    state.folders = undefined
     state.own = []
   }
 }

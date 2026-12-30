@@ -698,7 +698,7 @@ test("says what a call lacks, and ignores a scope or limit that does not apply",
   })
 })
 
-test("a saved list or open call still loads in a release that only knows pattern searches", () => {
+test("a saved list or open call still loads in a release that only knows pattern searches", async () => {
   const base = { sessionID: "ses_a", messageID: "msg_b" }
   const parts = [{ session: "ses_x", from_turn: 2 }, { scope: "project" }].map((input, i) =>
     MessageV2.Part.parse({
@@ -731,7 +731,7 @@ test("a saved list or open call still loads in a release that only knows pattern
     api: { id: "m", url: "", npm: "@ai-sdk/openai" },
     capabilities: { input: {}, output: {} },
   } as unknown as Provider.Model
-  const converted = JSON.stringify(MessageV2.toModelMessages([{ info, parts }], model))
+  const converted = JSON.stringify(await MessageV2.toModelMessages([{ info, parts }], model))
   expect(converted).toContain('"from_turn":2')
   expect(converted).toContain("found")
 })

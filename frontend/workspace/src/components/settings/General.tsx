@@ -1,12 +1,11 @@
 import { AppearanceSections } from "../settings-general"
 import { PanelBody, PanelHeader, PanelScroll } from "./_shared"
 import { Shortcuts } from "./Shortcuts"
-import { Subagents } from "./subagents"
 import "./preference-panels.css"
 
 /**
  * App preferences: appearance, notifications, sounds. Account and billing
- * live under Ace; trace sharing sits with the other consent controls under
+ * live under Ace, subagents have their own page, and trace sharing sits with the other consent controls under
  * Permissions.
  */
 export default function General() {
@@ -17,7 +16,6 @@ export default function General() {
         <PanelBody>
           <AppearanceSections />
           <Shortcuts />
-          <Subagents />
         </PanelBody>
       </div>
     </PanelScroll>
