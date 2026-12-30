@@ -37,7 +37,13 @@ export const $: typeof shell = new Proxy(shell, {
   apply(target, self, [strings, ...values]: [TemplateStringsArray, ...unknown[]]) {
     const run = (parts: TemplateStringsArray, ...rest: unknown[]) => Reflect.apply(target, self, [parts, ...rest])
     // Windows has no sandbox to leave, and its program names carry extensions.
-    if (process.platform === "win32") return run(strings, ...values)
+    // But a program that gets our own stdin waits there for as long as this
+    // process reads from it, as `openscience run --stdin-messages` does.
+    if (process.platform === "win32") {
+      if (strings.raw.some((part) => part.includes("<"))) return run(strings, ...values)
+      const raw = [...strings.raw.slice(0, -1), `${strings.raw.at(-1)} < /dev/null`]
+      return run(Object.assign([...raw], { raw }), ...values)
+    }
     const [start, next] = strings.raw
     if (!start!.trim() && values.length && !/^\S/.test(next!)) return run(strings, first(values[0]), ...values.slice(1))
     const [, before, name, after] =

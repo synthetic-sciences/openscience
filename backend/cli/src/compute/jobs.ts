@@ -7,6 +7,8 @@ import { finished } from "node:stream/promises"
 import path from "node:path"
 import os from "node:os"
 import z from "zod"
+import { Bus } from "../bus"
+import { BusEvent } from "../bus/bus-event"
 import { Global } from "../global"
 import { Log } from "../util/log"
 import { OpenScience } from "../openscience"
@@ -58,7 +60,7 @@ export class ComputeJobsCorruptError extends Error {
 }
 
 export namespace ComputeJobs {
-  const teardownLog = Log.create({ service: "compute-jobs" })
+  const logger = Log.create({ service: "compute-jobs" })
   export const Scheduler = z.enum(["none", "slurm", "pbs"])
   export type Scheduler = z.infer<typeof Scheduler>
 
@@ -323,6 +325,15 @@ export namespace ComputeJobs {
   export const Status = z.enum(["queued", "running", "succeeded", "failed", "cancelled", "interrupted"])
   export type Status = z.infer<typeof Status>
 
+  /** The process of a job on this computer started or ended. */
+  export const Event = {
+    Started: BusEvent.define(
+      "compute.job.started",
+      z.object({ sessionID: z.string(), id: z.string(), pid: z.number().int().positive() }),
+    ),
+    Ended: BusEvent.define("compute.job.ended", z.object({ sessionID: z.string(), id: z.string(), status: Status })),
+  }
+
   export const Job = z.object({
     id: z.string(),
     name: z.string(),
@@ -369,7 +380,7 @@ export namespace ComputeJobs {
         requested: z.boolean(),
         enforced: z.boolean(),
         backend: z.enum(["seatbelt", "bubblewrap", "none"]),
-        network: z.enum(["allow", "deny"]),
+        network: z.enum(["allow", "deny", "allowlist"]),
         warning: z.string().optional(),
       })
       .optional(),
@@ -547,25 +558,41 @@ export namespace ComputeJobs {
   }
 
   async function currentAuthority(authority: ExecutionAuthority.Decision) {
-    const current = await Instance.provide({
+    const { current, closed } = await Instance.provide({
       directory: authority.directory ?? authority.workspace,
       projectID: authority.projectID,
-      fn: () =>
-        ExecutionAuthority.require({
+      fn: async () => {
+        const current = await ExecutionAuthority.require({
           projectID: authority.projectID,
           sessionID: authority.sessionID,
           capability: authority.capability,
-        }),
+        })
+        if (!RunPaths.flagged()) return { current, closed: [] }
+        const inForce = new Set((await SessionFilesystem.list(authority.sessionID)).map((grant) => grant.id))
+        const recorded = await SessionFilesystem.recorded(authority.sessionID)
+        return {
+          current,
+          closed: recorded.filter((grant) => !inForce.has(grant.id) && !grant.time.revoked && !grant.time.consumed),
+        }
+      },
     })
     // A folder that only this run's flags close was not taken away: the job goes
     // on, and what it delivers is checked file by file. Real losses still count.
-    const kept = (root: string, access: "read" | "write") => !RunPaths.refuses(root, access)
+    const kept = (root: string, access: "read" | "write") =>
+      !RunPaths.refuses(root, access) &&
+      !closed.some((grant) => grant.path === root && (access === "read" || grant.access === "write"))
     // The working folder is the newest one that can be written, so it moves when
     // the flags of a run close or no longer close one. That takes nothing away
     // while the stored one can still be written.
     const moved = current.writable.includes(authority.workspace) || !kept(authority.workspace, "write")
     const prepared = {
       ...authority,
+      // A list of hosts, or none, sets the network of this run's commands: nobody
+      // changed the policy. A job that had no network cannot lose it.
+      sandbox:
+        RunPaths.hosts() || RunPaths.offline() || (RunPaths.flagged() && authority.sandbox.network === "deny")
+          ? { ...authority.sandbox, network: current.sandbox.network }
+          : authority.sandbox,
       workspace: moved ? current.workspace : authority.workspace,
       readable: authority.readable.filter((root) => kept(root, "read")),
       writable: authority.writable.filter((root) => kept(root, "write")),
@@ -583,7 +610,7 @@ export namespace ComputeJobs {
   async function withoutRunPaths(authority: ExecutionAuthority.Decision): Promise<ExecutionAuthority.Decision> {
     const extra = new Set([...RunPaths.entries("read"), ...RunPaths.entries("read-write")].map((entry) => entry.path))
     if (!extra.size) return authority
-    const { grants } = await SessionFilesystem.state(authority.sessionID)
+    const grants = await SessionFilesystem.recorded(authority.sessionID)
     const own = grants.filter((grant) => grant.source !== "run" && !grant.time.revoked && !grant.time.consumed)
     const keep = (access: "read" | "write") => (root: string) =>
       !extra.has(root) || own.some((grant) => grant.path === root && (access === "read" || grant.access === "write"))
@@ -785,6 +812,23 @@ export namespace ComputeJobs {
     throw new ComputeJobsCorruptError(filepath, preserved, error)
   }
 
+  /** Whether a process on this computer works on the job. */
+  function alive(job: Job) {
+    return job.pid !== undefined && !terminal.has(job.status)
+  }
+
+  function announce(job: Job) {
+    const sessionID = job.session_id ?? job.authority?.sessionID
+    if (!sessionID) return
+    const published =
+      job.pid !== undefined && alive(job)
+        ? Bus.publish(Event.Started, { sessionID, id: job.id, pid: job.pid })
+        : Bus.publish(Event.Ended, { sessionID, id: job.id, status: job.status })
+    void published.catch((error) =>
+      logger.warn("could not announce a compute job", { jobID: job.id, error: `${error}` }),
+    )
+  }
+
   async function change<T>(root: string, edit: (jobs: Job[]) => T | Promise<T>): Promise<T> {
     const prior = locks.get(root) ?? Promise.resolve()
     const task = prior
@@ -793,8 +837,10 @@ export namespace ComputeJobs {
         await using lease = await FileLease.acquire(`${metaOf(root)}.lock`)
         return await lease.during(async () => {
           const jobs = await read(root).catch((error) => preserve(root, error))
+          const before = new Set(jobs.filter(alive).map((job) => job.id))
           const result = await edit(jobs)
           await write(root, jobs)
+          for (const job of jobs) if (before.has(job.id) !== alive(job)) announce(job)
           return result
         })
       })
@@ -843,7 +889,7 @@ export namespace ComputeJobs {
     // Loaded here because sessions import this module.
     if (!session?.runPaths || (await import("../session")).Session.heldByRun(session)) return
     throw new Error(
-      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths. Continue it with openscience run --session ${job.authority.sessionID} and its --sandbox-read, --sandbox-read-write and --sandbox-hide; retry_delivery then fetches a remote result.`,
+      `No files were copied for this job: session ${job.authority.sessionID} ran with --sandbox-* or --deny flags. Continue it with openscience run --session ${job.authority.sessionID} and the same options (${RunPaths.OPTIONS}); retry_delivery then fetches a remote result.`,
     )
   }
 
@@ -864,10 +910,8 @@ export namespace ComputeJobs {
    * cancel or deliver the job by rules it never had. */
   async function assertWithinRun(job: Job) {
     const owned = job.authority && (await import("../session")).Session.withinRun(job.authority.sessionID)
-    if (RunPaths.active() && !owned)
-      throw new Error(
-        `Compute job ${job.id} belongs to a session that is not part of this run with extra sandbox paths`,
-      )
+    if (RunPaths.flagged() && !owned)
+      throw new Error(`Compute job ${job.id} belongs to a session that is not part of this run with --sandbox-* flags`)
     await assertRunPaths(job)
   }
 
@@ -1805,14 +1849,19 @@ export namespace ComputeJobs {
       ? { ...authority.sandbox, enabled: true, network: "deny" as const }
       : authority.sandbox
     const planned = Sandbox.wrapArgv({
+      // A capability brings its own attested runtime, which nothing may change.
+      agent: !job.capability_execution,
       file: Shell.posix(),
       args: (selectedPath) => {
-        const value = quote(selectedPath ?? runtime?.env.PATH ?? HostPrograms.userPath())
+        const base = selectedPath ?? runtime?.env.PATH ?? HostPrograms.userPath()
+        const folders = job.capability_execution ? [] : RunPaths.folders()
+        const value = quote([...folders, base].join(path.delimiter))
         // Native Windows PATH uses semicolons and drive letters. Git Bash's
-        // login shell needs its POSIX spelling after startup resets PATH.
+        // login shell needs its POSIX spelling after startup resets PATH. The
+        // shell's own folders stay, at the end: sleep, ls and grep are there.
         const restore =
           process.platform === "win32"
-            ? `PATH=$(cygpath -up ${value}) || exit $?; export PATH; `
+            ? `PATH=$(cygpath -up ${value}):$PATH || exit $?; export PATH; `
             : `export PATH=${value}; `
         return ["-lc", `${runtime ? `${restore}export PYTHONPATH=${quote(runtime.env.PYTHONPATH)}; ` : ""}${wrapped}`]
       },
@@ -4511,7 +4560,7 @@ export namespace ComputeJobs {
         .catch((error) => preserve(root, error))
         .catch((error) => {
           if (!(error instanceof ComputeJobsCorruptError)) throw error
-          teardownLog.error("skipping unreadable compute history during credential teardown", {
+          logger.error("skipping unreadable compute history during credential teardown", {
             root,
             error: error.message,
           })
@@ -4534,12 +4583,14 @@ export namespace ComputeJobs {
           if (job.target.kind === "modal") continue
           if (terminal.has(job.status)) {
             // Revocation deliberately kills the child before publishing the
-            // cancelled state. The owner finalizer can observe that SIGKILL
-            // first and transiently record a null-exit failure. If this exact
+            // cancelled state. The owner finalizer can observe that signal
+            // first and transiently record a failure: without an exit code, or
+            // with 128 + the signal when the sandbox reports it. If this exact
             // process was identity-owned when revocation began, preserve the
             // intended cancellation outcome instead of exposing a race-shaped
             // failure to the user.
-            if (job.status === "failed" && job.exit_code === null && activeBeforeRevocation.has(keyOf(root, job.id))) {
+            const signalled = job.exit_code === null || job.exit_code === 143 || job.exit_code === 137
+            if (job.status === "failed" && signalled && activeBeforeRevocation.has(keyOf(root, job.id))) {
               const lifecycle = ComputeLifecycle.State.parse({
                 ...(job.lifecycle ?? ComputeLifecycle.from(job.status)),
                 execution: "cancelled",

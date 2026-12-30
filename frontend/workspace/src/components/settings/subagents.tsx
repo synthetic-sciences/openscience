@@ -1,7 +1,7 @@
 import type { Config } from "@synsci/sdk/v2/client"
 import { Switch } from "@synsci/ui/switch"
 import { SubagentDefaults } from "@synsci/util/subagents"
-import { Show, createUniqueId, onCleanup, onMount, useContext } from "solid-js"
+import { For, Show, createUniqueId, onCleanup, onMount, useContext } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
@@ -107,10 +107,11 @@ function createDraft() {
   const [state, setState] = createStore<{
     fields: Fields
     enabled: boolean
+    messages: Messages
     deep: WorkerEntry[]
     fast: WorkerEntry[]
     /** Lists as last stored; the status route reports these, not unsaved edits. */
-    stored: { deep: WorkerEntry[]; fast: WorkerEntry[] }
+    stored: { deep: WorkerEntry[]; fast: WorkerEntry[]; messages: Messages }
     newer: boolean
     loaded: boolean
     loading: boolean
@@ -129,9 +130,10 @@ function createDraft() {
       walletCap: DEFAULT_WALLET_CAP.toString(),
     },
     enabled: SubagentDefaults.enabled,
+    messages: { ...NO_MESSAGES },
     deep: [],
     fast: [],
-    stored: { deep: [], fast: [] },
+    stored: { deep: [], fast: [], messages: { ...NO_MESSAGES } },
     newer: false,
     loaded: false,
     loading: false,
@@ -143,6 +145,28 @@ function createDraft() {
 }
 
 export type SubagentDraft = ReturnType<typeof createDraft>
+
+const NO_MESSAGES = { to_subagent: false, to_parent: false, between_subagents: false }
+type Messages = typeof NO_MESSAGES
+
+const DIRECTIONS: { id: keyof Messages; title: string; description: string }[] = [
+  {
+    id: "to_subagent",
+    title: "Main agent to subagents",
+    description: "The main agent can correct a running subagent, or tell it what you changed.",
+  },
+  {
+    id: "to_parent",
+    title: "Subagents to main agent",
+    description:
+      "A subagent can ask a question or report a problem during its work. To get an answer before it ends, also switch on the first direction.",
+  },
+  {
+    id: "between_subagents",
+    title: "Between subagents",
+    description: "Subagents of the same agent can share facts with each other.",
+  },
+]
 
 export function Subagents(props: { services?: Services } = {}) {
   const sdk = props.services ?? useGlobalSDK()
@@ -163,10 +187,12 @@ export function Subagents(props: { services?: Services } = {}) {
   const apply = (config: Config & { subagents?: Settings }) => {
     const value = config.subagents
     setState("enabled", value?.enabled ?? SubagentDefaults.enabled)
+    const messages: Messages = { ...NO_MESSAGES, ...config.experimental?.agent_messages }
     setState({
+      messages: { ...messages },
       deep: value?.deep ?? [],
       fast: value?.fast ?? [],
-      stored: { deep: value?.deep ?? [], fast: value?.fast ?? [] },
+      stored: { deep: value?.deep ?? [], fast: value?.fast ?? [], messages },
     })
     setState("fields", {
       usd: (value?.usd ?? SubagentDefaults.usd).toString(),
@@ -313,7 +339,12 @@ export function Subagents(props: { services?: Services } = {}) {
       fast: state.fast,
       walletCap: fields.walletCap.trim() ? Number(fields.walletCap) : DEFAULT_WALLET_CAP,
     }
-    const config: Config & { subagents: Settings } = { subagents: settings }
+    const config: Config & { subagents: Settings } = {
+      subagents: settings,
+      ...(DIRECTIONS.some(({ id }) => state.messages[id] !== state.stored.messages[id])
+        ? { experimental: { agent_messages: { ...state.messages } } }
+        : {}),
+    }
     setState({ saving: true, saved: false, error: undefined })
     void sdk.client.global.config
       .update({ config })
@@ -362,131 +393,163 @@ export function Subagents(props: { services?: Services } = {}) {
   }
 
   return (
-    <Section
-      id="subagent-defaults"
-      title="Subagents"
-      description="These limits apply across projects. They do not limit the main agent’s spending."
-    >
-      <Card>
-        <Row>
-          <RowCopy
-            title="Enable bounded runs"
-            description="When off, subagent allowances and deadlines are not enforced."
-          />
-          <Switch
-            hideLabel
-            checked={state.enabled}
+    <>
+      <Section
+        id="subagent-defaults"
+        title="Models"
+        description="Workers try connected models in order, skipping those on cooldown or out of allowance. Active assignments keep their model and access route."
+      >
+        <div class="flex flex-col gap-4">
+          <WorkerLists
+            role="deep"
+            entries={state.deep}
+            options={options()}
+            optionsReady={optionsReady()}
+            borrows={state.fast.length > 0}
+            usage={models.usage}
             disabled={!state.loaded || state.saving}
-            onChange={(enabled) => setState({ enabled, saved: false, dirty: true, error: undefined })}
-          >
-            Enable bounded runs
-          </Switch>
-        </Row>
-        {field("usd", "Paid allowance (USD)", "Shared per conversation across paid API key and Ace calls.")}
-        {field(
-          "tokens",
-          "Subscription allowance (tokens)",
-          "Shared per conversation. This does not change your account quota or incur a dollar charge.",
-          true,
-        )}
-        {field("minutes", "Assignment deadline (minutes)", "Includes time in the queue and waiting for approval.")}
-        {field("usdIncrease", "USD increase amount", "Added to the paid allowance only with your approval.")}
-        {field(
-          "tokenIncrease",
-          "Token increase amount",
-          "Added to the subscription allowance only with your approval.",
-          true,
-        )}
-      </Card>
-      <div class="flex flex-col gap-4 mt-4">
-        <p class="text-12-regular text-text-weak px-1">
-          Workers try connected models in order, skipping those on cooldown or out of allowance. Active assignments keep
-          their model and access route.
-        </p>
-        <WorkerLists
-          role="deep"
-          entries={state.deep}
-          options={options()}
-          optionsReady={optionsReady()}
-          borrows={state.fast.length > 0}
-          usage={models.usage}
-          disabled={!state.loaded || state.saving}
-          onChange={(entries) => setList("deep", entries)}
-        />
-        <WorkerLists
-          role="fast"
-          entries={state.fast}
-          options={options()}
-          optionsReady={optionsReady()}
-          borrows={state.deep.length > 0}
-          usage={models.usage}
-          disabled={!state.loaded || state.saving}
-          onChange={(entries) => setList("fast", entries)}
-        />
-        <Show when={hasWallet()}>
-          <div class="flex flex-wrap items-center gap-2 px-1 text-13-regular text-text-strong">
-            <span>Wallet spend by workers: up to $</span>
-            <input
-              aria-label="Wallet spend cap (USD)"
-              class="settings-field w-20 max-w-full"
-              type="text"
-              inputmode="decimal"
-              value={state.fields.walletCap}
-              disabled={!state.loaded || state.saving}
-              placeholder={DEFAULT_WALLET_CAP.toString()}
-              onInput={(event) => edit("walletCap", event.currentTarget.value)}
+            onChange={(entries) => setList("deep", entries)}
+          />
+          <WorkerLists
+            role="fast"
+            entries={state.fast}
+            options={options()}
+            optionsReady={optionsReady()}
+            borrows={state.deep.length > 0}
+            usage={models.usage}
+            disabled={!state.loaded || state.saving}
+            onChange={(entries) => setList("fast", entries)}
+          />
+          <Show when={hasWallet()}>
+            <div class="flex flex-wrap items-center gap-2 px-1 text-13-regular text-text-strong">
+              <span>Wallet spend by workers: up to $</span>
+              <input
+                aria-label="Wallet spend cap (USD)"
+                class="settings-field w-20 max-w-full"
+                type="text"
+                inputmode="decimal"
+                value={state.fields.walletCap}
+                disabled={!state.loaded || state.saving}
+                placeholder={DEFAULT_WALLET_CAP.toString()}
+                onInput={(event) => edit("walletCap", event.currentTarget.value)}
+              />
+              <span>per conversation</span>
+            </div>
+          </Show>
+        </div>
+      </Section>
+      <Section
+        id="subagent-limits"
+        title="Limits"
+        description="These limits apply across projects. They do not limit the main agent’s spending."
+      >
+        <Card>
+          <Row>
+            <RowCopy
+              title="Enable bounded runs"
+              description="When off, subagent allowances and deadlines are not enforced."
             />
-            <span>per conversation</span>
-          </div>
+            <Switch
+              hideLabel
+              checked={state.enabled}
+              disabled={!state.loaded || state.saving}
+              onChange={(enabled) => setState({ enabled, saved: false, dirty: true, error: undefined })}
+            >
+              Enable bounded runs
+            </Switch>
+          </Row>
+          {field("usd", "Paid allowance (USD)", "Shared per conversation across paid API key and Ace calls.")}
+          {field(
+            "tokens",
+            "Subscription allowance (tokens)",
+            "Shared per conversation. This does not change your account quota or incur a dollar charge.",
+            true,
+          )}
+          {field("minutes", "Assignment deadline (minutes)", "Includes time in the queue and waiting for approval.")}
+          {field("usdIncrease", "USD increase amount", "Added to the paid allowance only with your approval.")}
+          {field(
+            "tokenIncrease",
+            "Token increase amount",
+            "Added to the subscription allowance only with your approval.",
+            true,
+          )}
+        </Card>
+        <p class="text-12-regular text-text-weak mt-3">
+          Allowances cover model inference only. Search, compute and other paid tools have separate controls. On save,
+          blank fields reset to recommended defaults and existing conversations keep their saved mode and limits.
+        </p>
+      </Section>
+      <Section
+        id="agent-messages"
+        title="Messages between agents"
+        description="Experimental. Let agents work together during a task. Each message can start model calls that you pay for."
+      >
+        <Card>
+          <For each={DIRECTIONS}>
+            {(direction) => (
+              <Row>
+                <RowCopy title={direction.title} description={direction.description} />
+                <Switch
+                  hideLabel
+                  checked={state.messages[direction.id]}
+                  disabled={!state.loaded || state.saving}
+                  onChange={(on) => {
+                    setState("messages", direction.id, on)
+                    setState({ saved: false, dirty: true, error: undefined })
+                  }}
+                >
+                  {direction.title}
+                </Switch>
+              </Row>
+            )}
+          </For>
+        </Card>
+      </Section>
+      <div>
+        <Show when={models.error}>
+          <p class="text-12-regular text-text-weak mt-2">{models.error}</p>
         </Show>
-      </div>
-      <p class="text-12-regular text-text-weak mt-3">
-        Allowances cover model inference only. Search, compute and other paid tools have separate controls. On save,
-        blank fields reset to recommended defaults and existing conversations keep their saved mode and limits.
-      </p>
-      <Show when={models.error}>
-        <p class="text-12-regular text-text-weak mt-2">{models.error}</p>
-      </Show>
-      <Show when={state.newer}>
-        <p role="alert" class="settings-alert text-12-regular mt-3" data-tone="critical">
-          {NEWER_MESSAGE}
-        </p>
-      </Show>
-      <Show when={state.error}>
-        <p role="alert" class="settings-alert text-12-regular mt-3" data-tone="critical">
-          {state.error}
-        </p>
-      </Show>
-      <div class="flex flex-wrap items-center gap-3 mt-3">
-        <Show
-          when={state.loaded}
-          fallback={
-            <button type="button" class="settings-button" disabled={state.loading} onClick={load}>
-              {state.loading ? "Loading subagent defaults…" : "Retry loading subagent defaults"}
-            </button>
-          }
-        >
-          <button
-            type="button"
-            class="settings-button"
-            data-variant={state.dirty ? "primary" : undefined}
-            disabled={state.saving || state.newer}
-            onClick={save}
+        <Show when={state.newer}>
+          <p role="alert" class="settings-alert text-12-regular mt-3" data-tone="critical">
+            {NEWER_MESSAGE}
+          </p>
+        </Show>
+        <Show when={state.error}>
+          <p role="alert" class="settings-alert text-12-regular mt-3" data-tone="critical">
+            {state.error}
+          </p>
+        </Show>
+        <div class="flex flex-wrap items-center gap-3 mt-3">
+          <Show
+            when={state.loaded}
+            fallback={
+              <button type="button" class="settings-button" disabled={state.loading} onClick={load}>
+                {state.loading ? "Loading subagent defaults…" : "Retry loading subagent defaults"}
+              </button>
+            }
           >
-            {state.saving ? "Saving…" : "Save subagent defaults"}
-          </button>
-        </Show>
-        <Show when={state.dirty && !state.saving}>
-          <p data-unsaved class="text-12-regular text-text-strong">
-            Unsaved changes
-          </p>
-        </Show>
-        <Show when={state.saved}>
-          <p role="status" class="text-12-regular text-text-weak">
-            Saved for new conversations and assignments.
-          </p>
-        </Show>
+            <button
+              type="button"
+              class="settings-button"
+              data-variant={state.dirty ? "primary" : undefined}
+              disabled={state.saving || state.newer}
+              onClick={save}
+            >
+              {state.saving ? "Saving…" : "Save subagent defaults"}
+            </button>
+          </Show>
+          <Show when={state.dirty && !state.saving}>
+            <p data-unsaved class="text-12-regular text-text-strong">
+              Unsaved changes
+            </p>
+          </Show>
+          <Show when={state.saved}>
+            <p role="status" class="text-12-regular text-text-weak">
+              Saved for new conversations and assignments.
+            </p>
+          </Show>
+        </div>
       </div>
-    </Section>
+    </>
   )
 }

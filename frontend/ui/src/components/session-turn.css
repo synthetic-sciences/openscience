@@ -876,6 +876,13 @@
     font-size: var(--font-size-small);
   }
 
+  /* What another agent wrote is Markdown, at the size of a notice. */
+  [data-kind="notice"] [data-slot="trace-note-text"] [data-component="markdown"] {
+    white-space: normal;
+    color: inherit;
+    font-size: inherit;
+  }
+
   /* Prose is the answer wherever it falls, so it is the bright text; the grey
      rows around it are what the model did. Narration keeps a tighter rhythm. */
   [data-slot="trace-entry"][data-narration="true"] [data-slot="text-part-body"] {

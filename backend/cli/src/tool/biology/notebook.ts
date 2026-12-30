@@ -185,6 +185,7 @@ async function getKernel(sessionID: string): Promise<Kernel> {
     // Confine the kernel to the workspace when execution sandboxing is on: it
     // runs arbitrary agent-authored code and shares Bash's threat model.
     const sandboxed = Sandbox.wrapArgv({
+      agent: true,
       file: pythonBin,
       args: ["-u", scriptPath],
       workspace: current.writable,

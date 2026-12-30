@@ -1,8 +1,8 @@
 import type { Part, ToolPart } from "@synsci/sdk/v2/client"
 import type { ResearchTraceEntry } from "./research-trace"
-import { collapsibleTracePart, settledCollapsible, traceFamily } from "./research-trace"
+import { collapsibleTracePart, settledCollapsible, traceFamily, workerReport } from "./research-trace"
 import { toolChanges, writtenFiles, reasoningDisplayText } from "./tool-display"
-import { wakeLabel } from "./session-turn-carrier"
+import { agentMessage, wakeLabel } from "./session-turn-carrier"
 
 /**
  * The activity trace as a list of rows, the way Cursor presents work: one
@@ -19,7 +19,7 @@ export type TraceRow =
    * reader sees why the agent went on after it had answered. */
   /** `details`: tool availability, kept to the expanded trace. `label`: an
    * expandable notice under that label (notebook changes), shown whole. */
-  | { kind: "note"; entry: ResearchTraceEntry; text: string; details?: boolean; label?: string }
+  | { kind: "note"; entry: ResearchTraceEntry; text: string; details?: boolean; label?: string; message?: boolean }
   | { kind: "agent"; entry: ResearchTraceEntry }
   | { kind: "tool"; entry: ResearchTraceEntry }
   | { kind: "explored"; entries: ResearchTraceEntry[]; files: number; sources: number; commands: number }
@@ -113,6 +113,11 @@ export function buildTraceRows(entries: ResearchTraceEntry[]): TraceRow[] {
       const notebook = part.metadata?.["openscience.notebook"] as { label?: unknown } | undefined
       if (typeof notebook?.label === "string") {
         rows.push({ kind: "note", entry, text: part.text.trim(), label: notebook.label })
+        return
+      }
+      const message = agentMessage(part) ?? (/^\s*<task\s/.test(part.text) ? workerReport(part.text) : undefined)
+      if (message) {
+        rows.push({ kind: "note", entry, text: message, label: noteLabel(wakeLabel(part) ?? part.text), message: true })
         return
       }
       const text = wakeLabel(part) ?? part.text.replace(/<\/?system-reminder[^>]*>/g, "").trim()

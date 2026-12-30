@@ -16,7 +16,7 @@ type KernelEnvironment = {
     requested: boolean
     enforced: boolean
     backend: "seatbelt" | "bubblewrap" | "none"
-    network: "allow" | "deny"
+    network: "allow" | "deny" | "allowlist"
     platform: string
     available: boolean
     tool?: string
@@ -263,7 +263,9 @@ export function kernelEnvironmentLabel(kernel?: KernelStatus) {
 export function kernelNetworkLabel(kernel?: KernelStatus) {
   const sandbox = kernel?.environment?.sandbox
   if (!sandbox) return null
-  return sandbox.enforced && sandbox.network === "deny" ? "Network disabled" : "Network allowed"
+  if (!sandbox.enforced) return "Network allowed"
+  if (sandbox.network === "allowlist") return "Network limited to listed hosts"
+  return sandbox.network === "deny" ? "Network disabled" : "Network allowed"
 }
 
 /**

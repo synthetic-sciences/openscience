@@ -20,10 +20,10 @@ Plan mode inspects the available material and prepares a plan. It does not carry
 
 ## Normal and Ultra effort
 
-| Effort | Use it for |
-| --- | --- |
-| Normal | Focused questions, a known analysis, or a small implementation. |
-| Ultra | Investigations where comparing additional approaches could change the conclusion. |
+| Effort | Use it for                                                                        |
+| ------ | --------------------------------------------------------------------------------- |
+| Normal | Focused questions, a known analysis, or a small implementation.                   |
+| Ultra  | Investigations where comparing additional approaches could change the conclusion. |
 
 Ultra can involve more work and model usage. It does not guarantee a better answer or a fixed number of parallel workers.
 
@@ -38,11 +38,11 @@ A model's reasoning tier is a separate setting; see [Models](/openscience/models
 
 In the research controls, delegation determines how readily OpenScience divides independent work:
 
-| Delegation | Behavior |
-| --- | --- |
-| Off | Keep the task with the lead agent. |
-| Auto | Delegate when separate work would help. |
-| High | Prefer more delegation when the task can benefit from it. |
+| Delegation | Behavior                                                  |
+| ---------- | --------------------------------------------------------- |
+| Off        | Keep the task with the lead agent.                        |
+| Auto       | Delegate when separate work would help.                   |
+| High       | Prefer more delegation when the task can benefit from it. |
 
 **Independence** controls how often the agent asks you to resolve choices:
 
@@ -62,7 +62,7 @@ Workers run on the model your Deep and Fast lists pick (see Worker models below)
 
 #### Worker models
 
-Settings → General → Subagents keeps two ordered lists, **Deep workers** and **Fast workers**. An entry is one model on one access route: your ChatGPT sign-in, a provider subscription, your own key, the Wallet, a local model or a custom endpoint. The same model on two routes is two entries. Click a model in Add models to add it to the end of a list; the list shows the order, and the first entry that is connected and has room is used. Entries on the Wallet carry a "costs you" tag. Listing a Wallet entry is your consent to spend Wallet money on workers; remove it to stop. Settings are saved to `worker.json` beside the global config. On first start, `subagents.json` is read once, its single model becomes the only entry of the Fast list when its name marks a small, quick model (flash, mini, nano, haiku, lite, air and the like) or of the Deep list otherwise, and the old file is removed.
+Settings → Subagents keeps two ordered lists, **Deep workers** and **Fast workers**. An entry is one model on one access route: your ChatGPT sign-in, a provider subscription, your own key, the Wallet, a local model or a custom endpoint. The same model on two routes is two entries. Click a model in Add models to add it to the end of a list; the list shows the order, and the first entry that is connected and has room is used. Entries on the Wallet carry a "costs you" tag. Listing a Wallet entry is your consent to spend Wallet money on workers; remove it to stop. Settings are saved to `worker.json` beside the global config. On first start, `subagents.json` is read once, its single model becomes the only entry of the Fast list when its name marks a small, quick model (flash, mini, nano, haiku, lite, air and the like) or of the Deep list otherwise, and the old file is removed.
 
 The main agent does not pick models. It starts a worker with `role: "deep"` (hard reasoning, code and careful checks; the default) or `role: "fast"` (search, bulk reading and extraction) and a one-line reason, and OpenScience picks the model from that list. An empty list uses the other one. When neither list has a usable entry, the task returns the reason for each skipped entry and the main agent does the work itself or asks for the other role. Nothing more expensive starts unless the main agent asks. Without any list, workers use the calling agent's model, or the one given by `--worker-model`. A worker started before lists existed keeps its route.
 
@@ -74,6 +74,28 @@ When at least one list has an entry, the main agent also gets `worker_status`, a
 
 A delegated task shows as one line (what it is doing, which agent, its state and elapsed time) and streams nothing while it runs; open it for the result, its saved Results and **Open agent**, which shows the worker's own conversation. Stopping the lead also cancels its active delegated work. A stopped task's saved files and recorded tool results remain available.
 
+#### Messages between agents
+
+This is experimental and off by default. Open **Settings → Subagents**, switch on the directions you want under **Messages between agents**, and choose **Save subagent defaults**. Running agents get or lose the tool in their next step. The switches also apply to `openscience run`, and you can set them in `openscience.json`:
+
+```json
+{
+  "experimental": {
+    "agent_messages": { "to_subagent": true, "to_parent": true, "between_subagents": true }
+  }
+}
+```
+
+| Setting | Switch | What it allows |
+| --- | --- | --- |
+| `to_subagent` | Main agent to subagents | An agent writes to its running workers |
+| `to_parent` | Subagents to main agent | A worker writes to the agent that started it |
+| `between_subagents` | Between subagents | Workers of the same agent write to each other |
+
+A worker can wait for an answer only when `to_parent` and `to_subagent` are both on.
+
+Workers stay independent: each one gets a complete brief and returns one report. Turn messages on when you want agents to work together during a task. Agents then get `send_message`. The main agent can write to a worker that runs in the background, for example when you change the request, a worker can ask the agent that started it a question during its work (only the main agent can ask you), and workers of the same agent can write to each other. The receiver reads the message in its next step; the sender does not wait. Only a background worker that cannot continue without an answer can wait for it, for at most 5 minutes. After that it ends with the question in its report, and the main agent can continue it with your answer. A worker's message also wakes a main agent that has ended its turn. A worker that has ended does not get the message, and the sender is told so. An agent can send at most 20 messages for one request, and each message can start model calls that you pay for.
+
 Only the latest assistant message's text after its final tool call counts as the
 result; earlier progress text cannot make an unfinished worker look complete. A
 result without a Verification section (the command, its exit code, what it
@@ -81,7 +103,7 @@ proves) is a claim, and the lead is told so.
 
 #### Subagent allowances
 
-Bounded runs are **off by default**. Open **Settings → General → Subagents** and switch on **Enable bounded runs** to use budget and deadline controls for new conversations. When off, delegated tasks use their ordinary runtime without these extra limits. Model selection remains available in either mode.
+Bounded runs are **off by default**. Open **Settings → Subagents** and switch on **Enable bounded runs** to use budget and deadline controls for new conversations. When off, delegated tasks use their ordinary runtime without these extra limits. Model selection remains available in either mode.
 
 The suggested defaults are **USD 5**, **1,000,000 tokens**, and **10 minutes**. The suggested increase amounts are **USD 1** and **250,000 tokens**. Edit these values before saving, or leave a numeric field blank to reset it to its suggested value. Changing the switch does not save until you choose **Save subagent defaults**.
 
@@ -99,7 +121,7 @@ The main agent checks every result against its objective and expected output bef
 
 An allowance stop means another request cannot fit; it does not prove the grant was spent. Check recorded use and pending reservations. A request refused before dispatch adds no model usage. Definite authentication, validation and rate-limit rejections return their reserved allowance. Timeouts, conflicts and server errors remain uncertain, even with an empty body. Worker reports retain bounded excerpts of saved command output, including output captured before interruption. Long or partial output is marked incomplete. These receipts survive context compaction, so the main agent can check small command results even when the worker did not finish its report.
 
-Open the task context panel to inspect the **Subagent budget**: the total for all workers in the conversation, and each worker's own limit within it. It loads when the panel opens and updates as workers start and stop. **Continue with remaining budget** resumes the same child. **Add … and continue** (the increase amount from General settings, or the suggested default) raises the conversation budget once and resumes the child through a new Task call. The same actions appear on the worker's card in the chat when it stops at its limit or deadline. If the conversation budget still has at least one increase amount left, the main agent may continue the worker from it without asking. Otherwise, including when the budget is already used up before a worker starts, the main agent asks you in the chat whether to add to the budget (or, after a deadline, allow more time) or finish without the worker. Approving raises the conversation's subagent budget once; the main agent then decides whether to continue the worker. If no one answers within 5 minutes, or you choose to finish, the main agent finishes the remaining work itself from the worker's saved result and says so in its answer. Dismissing the question ends the turn and leaves the actions on the card. With Independence set to **Independent**, or in a headless run, nothing is asked and the main agent finishes the work itself. It never starts a replacement worker. A worker that ran out of time can **Continue with a new deadline**. A continuation needs enough budget for another call like the worker's largest so far; otherwise add to the budget first. **Stop here** keeps its files and conversation. An increase does not buy Wallet credits or reset a provider quota. A deliberate change of access route requires a new child; historical tokens are never converted into dollars.
+Open the task context panel to inspect the **Subagent budget**: the total for all workers in the conversation, and each worker's own limit within it. It loads when the panel opens and updates as workers start and stop. **Continue with remaining budget** resumes the same child. **Add … and continue** (the increase amount from Subagents settings, or the suggested default) raises the conversation budget once and resumes the child through a new Task call. The same actions appear on the worker's card in the chat when it stops at its limit or deadline. If the conversation budget still has at least one increase amount left, the main agent may continue the worker from it without asking. Otherwise, including when the budget is already used up before a worker starts, the main agent asks you in the chat whether to add to the budget (or, after a deadline, allow more time) or finish without the worker. Approving raises the conversation's subagent budget once; the main agent then decides whether to continue the worker. If no one answers within 5 minutes, or you choose to finish, the main agent finishes the remaining work itself from the worker's saved result and says so in its answer. Dismissing the question ends the turn and leaves the actions on the card. With Independence set to **Independent**, or in a headless run, nothing is asked and the main agent finishes the work itself. It never starts a replacement worker. A worker that ran out of time can **Continue with a new deadline**. A continuation needs enough budget for another call like the worker's largest so far; otherwise add to the budget first. **Stop here** keeps its files and conversation. An increase does not buy Wallet credits or reset a provider quota. A deliberate change of access route requires a new child; historical tokens are never converted into dollars.
 
 The context-panel continuation assigns the available balance to the selected
 worker. Existing sibling grants stay protected; new assignments may need to wait
@@ -162,7 +184,7 @@ openscience agent create
 openscience agent list
 ```
 
-The creation wizard produces a Markdown definition you can review and edit. Custom agents live in `.openscience/agent/` for a project or `~/.config/openscience/agent/` for your user account.
+The creation wizard produces a Markdown definition you can review and edit. Custom agents live in `.openscience/agent/` for a project or `~/.config/openscience/agent/` for your user account. When such a file has a field that is not valid, OpenScience leaves that agent out and `openscience run` shows a warning. A file that changes a built-in agent must be valid: OpenScience does not start without it, because it can hold a restriction.
 
 For a manually authored reviewer:
 

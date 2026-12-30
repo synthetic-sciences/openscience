@@ -1,3 +1,4 @@
+import { ComputeJobs } from "../../src/compute/jobs"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { renameSync, symlinkSync } from "node:fs"
 import fs from "node:fs/promises"
@@ -440,13 +441,13 @@ describe("processes and the paths of one run", () => {
         const secret = path.join(project, "private/key.txt")
         await Bun.write(local, "local\n")
         await Bun.write(secret, "needle\n")
-        // The session may write in the parent folder; the run's rule is narrower.
-        await SessionFilesystem.grant({ sessionID: session.id, path: at("."), access: "write", scope: "session" })
         RunPaths.set({
           read: [local, at("data")],
           "read-write": [at("data/out")],
           hide: [path.join(project, "private")],
         })
+        // The session may write in the parent folder; the run's rule is narrower.
+        await SessionFilesystem.grant({ sessionID: session.id, path: at("."), access: "write", scope: "session" })
         RunPaths.own([project])
         const open = [path.join(project, "new.txt"), at("new.txt"), at("data/out/new.txt")]
         const closed = [local, at("data/a.txt"), at("data/new.txt")]
@@ -551,3 +552,50 @@ test.skipIf(!Sandbox.available())("host helpers work when only this project uses
     },
   })
 })
+
+test.skipIf(!Sandbox.available())(
+  "a notebook and a local job get the variables and the first folder of the run",
+  async () => {
+    await using _ = await sandboxedExecution()
+    await using tmp = await tmpdir({ git: true })
+    await using state = await tmpdir()
+    const bin = path.join(tmp.path, "bin")
+    await fs.mkdir(bin)
+    await Bun.write(path.join(bin, "campaign"), "#!/bin/sh\necho own-$SCIENTIST_WORKER\n")
+    await fs.chmod(path.join(bin, "campaign"), 0o755)
+    RunPaths.set({ env: ["SCIENTIST_WORKER=one"], path: [bin] })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        const python = await PythonTool.init()
+        const cell = await python.execute(
+          {
+            code: "import subprocess; print(subprocess.run(['campaign'], capture_output=True, text=True).stdout)",
+            timeout: 30_000,
+          },
+          {
+            sessionID: session.id,
+            messageID: "message_variables",
+            callID: "call_variables",
+            agent: "research",
+            abort: new AbortController().signal,
+            messages: [],
+            metadata() {},
+            async ask() {},
+          },
+        )
+        expect(cell.output).toContain("own-one")
+
+        const options = { root: state.path, projectDirectory: tmp.path, workspace: tmp.path }
+        const job = await ComputeJobs.start(
+          { name: "Variables", command: "campaign > job.txt", target: { kind: "local" }, sessionID: session.id },
+          options,
+        )
+        expect((await ComputeJobs.wait(job.id, { ...options, timeout: 10_000 })).status).toBe("succeeded")
+        expect(await Bun.file(path.join(tmp.path, "job.txt")).text()).toBe("own-one\n")
+      },
+    })
+  },
+  60_000,
+)

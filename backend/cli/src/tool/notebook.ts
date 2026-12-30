@@ -498,6 +498,7 @@ class PythonKernel implements Kernel {
     // runtime runs arbitrary agent-authored code — the same threat model as the
     // bash tool — so it must not be able to escape the boundary bash respects.
     const sandboxed = Sandbox.wrapArgv({
+      agent: true,
       file: interpreter.binary,
       args: ["-u", scriptPath],
       workspace,

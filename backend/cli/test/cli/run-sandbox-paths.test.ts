@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { RunEvents } from "../../src/cli/run-events"
 import { claimSandbox, takeRunPaths } from "../../src/cli/cmd/run"
+import { Config } from "../../src/config/config"
+import { ExecutionAuthority } from "../../src/project/execution"
 import { Instance } from "../../src/project/instance"
+import { EgressRules } from "../../src/sandbox/egress-rules"
+import { EgressRuntime } from "../../src/sandbox/egress-runtime"
 import { RunPaths } from "../../src/sandbox/run-paths"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { Server } from "../../src/server/server"
@@ -18,14 +22,22 @@ afterEach(() => {
   Session.releaseRunPaths()
 })
 
-/** A model that answers every request with one line and keeps what it was asked. */
-function provider() {
+type Sent = {
+  tools?: { function: { name: string } }[]
+  messages: { role: string; content?: unknown }[]
+}
+type Call = { name: string; input: Record<string, unknown> }
+
+/** A model that answers with one line, or with the tool call that `script` gives, and keeps what it was asked. */
+function provider(script: (request: Sent) => Call | undefined = () => undefined) {
   const requests: string[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      requests.push(await request.text())
+      const text = await request.text()
+      requests.push(text)
+      const call = script(JSON.parse(text) as Sent)
       const chunk = (delta: object, finish: string | null) =>
         `data: ${JSON.stringify({
           id: "chatcmpl-run-paths",
@@ -35,8 +47,20 @@ function provider() {
           choices: [{ index: 0, delta, finish_reason: finish }],
           ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } } : {}),
         })}\n\n`
+      const answer = call
+        ? {
+            tool_calls: [
+              {
+                index: 0,
+                id: `call_${requests.length}`,
+                type: "function",
+                function: { name: call.name, arguments: JSON.stringify(call.input) },
+              },
+            ],
+          }
+        : { content: "Done." }
       return new Response(
-        chunk({ role: "assistant", content: "Done." }, null) + chunk({}, "stop") + "data: [DONE]\n\n",
+        chunk({ role: "assistant", ...answer }, null) + chunk({}, call ? "tool_calls" : "stop") + "data: [DONE]\n\n",
         { headers: { "content-type": "text/event-stream" } },
       )
     },
@@ -104,6 +128,10 @@ describe.skipIf(process.platform === "win32")("run --sandbox-* launch checks", (
       [["--sandbox-read", t.extra, "--sandbox-hide", t.extra], "names the same path"],
       // The value was forgotten: the next flag must not be taken for a path, nor the rule dropped.
       [["--sandbox-hide", "--auto-approve"], "does not exist"],
+      [["--sandbox-allow-host", "https://pypi.org"], "Enter a host such as"],
+      [["--sandbox-allow-host", "10.0.0.1"], "IP addresses are not allowed"],
+      [["--sandbox-allow-host", "--auto-approve"], "--sandbox-allow-host"],
+      [["--sandbox-allow-host", "pypi.org", "--attach", "http://127.0.0.1:9"], "--attach"],
     ]
     const results = [] as Awaited<ReturnType<typeof t.run>>[]
     for (const item of cases) results.push(await t.run([...item[0], "do x"]))
@@ -190,7 +218,244 @@ describe.skipIf(process.platform === "win32")("run --sandbox-* launch checks", (
   )
 })
 
+test.skipIf(!Sandbox.available())(
+  "a run with allowed hosts marks its session, which then needs the flags",
+  async () => {
+    using model = provider()
+    await using t = await setup(model.url)
+    const first = await t.run(["--sandbox-allow-host", "pypi.org", "--sandbox-allow-host", "*.pypi.org", "do x"])
+    expect(first.stderr).toBe("")
+    expect(first.code).toBe(0)
+    const sessionID = JSON.parse(first.stdout.split("\n")[0]!).sessionID as string
+    const exported = JSON.parse((await t.cli(["export", sessionID])).stdout)
+    expect(exported.info.runPaths).toBe(true)
+    expect(JSON.stringify(exported.info)).not.toContain("pypi.org")
+
+    const asked = model.requests.length
+    const refused = await t.run(["--session", sessionID, "go on"])
+    expect(refused.stderr).toContain("--sandbox-allow-host")
+    expect(refused.code).toBe(RunEvents.ExitCode.usage)
+    expect(model.requests).toHaveLength(asked)
+    expect((await t.run(["--session", sessionID, "--sandbox-allow-host", "pypi.org", "go on"])).code).toBe(0)
+  },
+  90_000,
+)
+
+test.skipIf(!Sandbox.available())(
+  "a run with no host and denied tools does not offer them, and needs the limits again to go on",
+  async () => {
+    using model = provider()
+    await using t = await setup(model.url)
+    // The request for the session title has no tools.
+    const names = () =>
+      model.requests
+        .map((request) => JSON.parse(request) as Sent)
+        .findLast((request) => request.tools?.length)!
+        .tools!.map((tool) => tool.function.name)
+    expect((await t.run(["do x"])).code).toBe(0)
+    expect(names()).toContain("task")
+    expect(names()).toContain("webfetch")
+
+    const limits = ["--sandbox-allow-host", "none", "--deny", "task", "--deny", "webfetch", "--deny", "modal"]
+    const first = await t.run([...limits, "do x"])
+    expect(first.stderr).toBe("")
+    expect(first.code).toBe(0)
+    expect(names()).toContain("bash")
+    expect(names()).not.toContain("task")
+    expect(names()).not.toContain("webfetch")
+    expect(model.requests.join()).toContain("Network for commands: none")
+
+    const asked = model.requests.length
+    const session = ["--session", JSON.parse(first.stdout.split("\n")[0]!).sessionID as string]
+    const refused = await t.run([...session, "go on"])
+    expect(refused.stderr).toContain("--deny")
+    expect(refused.code).toBe(RunEvents.ExitCode.usage)
+    expect((await t.run([...session, "--deny", "moda", "go on"])).stderr).toContain("remote_compute")
+    expect(model.requests).toHaveLength(asked)
+    expect((await t.run([...session, ...limits, "go on"])).code).toBe(0)
+  },
+  90_000,
+)
+
+test.skipIf(!Sandbox.available())(
+  "a subagent has the limits of its run",
+  async () => {
+    using host = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") })
+    const offered = (request: Sent) => request.tools?.map((tool) => tool.function.name) ?? []
+    const state = { worker: [] as string[], output: "" }
+    using model = provider((request) => {
+      const tools = offered(request)
+      const result = request.messages.findLast((message) => message.role === "tool")
+      if (tools.includes("task"))
+        return result
+          ? undefined
+          : { name: "task", input: { description: "Probe", prompt: "Run the probe.", subagent_type: "biology" } }
+      if (!tools.includes("bash")) return
+      state.worker = tools
+      if (!result) return { name: "bash", input: { command: "bash probe.sh", description: "Probe" } }
+      state.output = JSON.stringify(result.content)
+    })
+    await using t = await setup(model.url)
+    await using outside = await tmpdir()
+    const escaped = path.join(outside.path, "file")
+    await Bun.write(path.join(t.extra, "secret.txt"), "hidden-value")
+    // In a file, so that only the sandbox can stop it: the text of a command is checked before it starts.
+    const probe = [
+      `cat ${t.extra}/secret.txt`,
+      `(exec 3<>/dev/tcp/127.0.0.1/${host.port}) 2>/dev/null && echo net-open || echo net-closed`,
+      `touch ${escaped} 2>/dev/null && echo write-open || echo write-closed`,
+      "echo inside > inside.txt && cat inside.txt",
+      'echo "worker=$SCIENTIST_WORKER"; campaign 2>/dev/null',
+    ].join("\n")
+    for (const dir of [t.root, t.project]) await Bun.write(path.join(dir, "probe.sh"), probe)
+    // The probe itself works: outside the sandbox everything is open.
+    const open = await new Response(Bun.spawn(["bash", "probe.sh"], { cwd: t.root }).stdout).text()
+    expect(open).toBe("hidden-valuenet-open\nwrite-open\ninside\nworker=\n")
+    await fs.rm(escaped)
+    await fs.mkdir(path.join(t.project, "bin"))
+    await Bun.write(path.join(t.project, "bin", "campaign"), "#!/bin/sh\necho own-campaign\n")
+    await fs.chmod(path.join(t.project, "bin", "campaign"), 0o755)
+    const given = ["--sandbox-env", "SCIENTIST_WORKER=1", "--sandbox-path", "bin"]
+
+    const limits = ["--sandbox-hide", t.extra, "--sandbox-allow-host", "none", "--deny", "webfetch", "--deny", "modal"]
+    const run = await t.run([
+      "--workspace",
+      "project",
+      "--auto-approve",
+      "--delegation",
+      "standard",
+      ...limits,
+      ...given,
+      "go",
+    ])
+    expect(run.code, run.stderr).toBe(0)
+    expect(state.output).toContain("net-closed")
+    expect(state.output).toContain("write-closed")
+    expect(state.output).toContain("inside")
+    expect(state.output).not.toContain("hidden-value")
+    expect(state.output).toContain("worker=1")
+    expect(state.output).toContain("own-campaign")
+    expect(state.worker).not.toContain("webfetch")
+    expect(await Bun.file(escaped).exists()).toBe(false)
+
+    // The other choice: the worker of a program works alone.
+    const asked = model.requests.length
+    expect((await t.run(["--auto-approve", "--delegation", "off", ...limits, "go"])).code).toBe(0)
+    const alone = model.requests.slice(asked).map((text) => JSON.parse(text) as Sent)
+    expect(alone.some((request) => offered(request).includes("bash"))).toBe(true)
+    expect(alone.flatMap(offered)).not.toContain("task")
+  },
+  90_000,
+)
+
+describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts", () => {
+  const managed = process.env.OPENSCIENCE_TEST_MANAGED_CONFIG_DIR!
+  afterEach(() => fs.rm(managed, { recursive: true, force: true }))
+
+  test("is the list, whatever the user's own setting is", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        expect((await Config.trustedSandbox()).network).toBe("deny")
+        RunPaths.set({ hosts: ["pypi.org"] })
+        await claimSandbox()
+        expect((await Config.trustedSandbox()).network).toBe("allowlist")
+        const authority = await ExecutionAuthority.require({
+          projectID: Instance.project.id,
+          sessionID: (await Session.create({})).id,
+          capability: "shell",
+        })
+        expect(authority.sandbox.network).toBe("allowlist")
+      },
+    })
+  })
+
+  test("an administrator who denies the network stops the run", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await fs.mkdir(managed, { recursive: true })
+    await Bun.write(path.join(managed, "openscience.json"), JSON.stringify({ sandbox: { network: "deny" } }))
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        RunPaths.set({ hosts: ["pypi.org"] })
+        await expect(claimSandbox()).rejects.toThrow(/--sandbox-allow-host.*administrator/)
+        expect((await Config.trustedSandbox()).network).toBe("deny")
+      },
+    })
+  })
+
+  test("a proxy that cannot start stops the run", async () => {
+    await using tmp = await tmpdir({ git: true })
+    EgressRuntime.stop()
+    const listen = spyOn(Bun, "listen").mockImplementation(() => {
+      throw new Error("no room")
+    })
+    try {
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          RunPaths.set({ hosts: ["pypi.org"] })
+          await expect(claimSandbox()).rejects.toBeInstanceOf(RunPaths.InvalidError)
+        },
+      })
+    } finally {
+      listen.mockRestore()
+    }
+  })
+
+  test("an approval never opens the full network", () => {
+    const input = {
+      command: "true",
+      shell: "/bin/sh",
+      cwd: os.tmpdir(),
+      workspace: [],
+      options: { enabled: true, network: "allowlist" as const },
+      escalateNetwork: true,
+    }
+    const open = Sandbox.plan(input)
+    RunPaths.set({ hosts: ["pypi.org"] })
+    const listed = Sandbox.plan(input)
+    const none = Sandbox.plan({ ...input, options: { enabled: true, network: "deny" } })
+    for (const plan of [open, listed, none]) Sandbox.cleanup(plan)
+    const text = (plan: Sandbox.Plan) => plan.args!.join(" ")
+    const full = (plan: Sandbox.Plan) =>
+      plan.backend === "seatbelt" ? text(plan).includes("(allow network*)") : !text(plan).includes("--unshare-net")
+    expect([full(open), full(listed), full(none)]).toEqual([true, false, false])
+    // macOS keeps the proxy's address, which has a secret, in a private file.
+    const proxy = open.backend === "seatbelt" ? "/proxy-environment" : "HTTPS_PROXY="
+    expect(text(listed)).toContain(proxy)
+    expect(text(none)).not.toContain(proxy)
+  })
+
+  test("the proxy asks for the hosts of the run", async () => {
+    RunPaths.set({ hosts: ["pypi.org"] })
+    const seen: unknown[] = []
+    const check = spyOn(EgressRules, "check").mockImplementation(async (...args) => {
+      seen.push(args)
+      return { refused: "no" }
+    })
+    EgressRuntime.stop()
+    const route = EgressRuntime.route("bubblewrap")
+    if (route.kind !== "socket") throw new Error("expected a socket")
+    try {
+      const done = Promise.withResolvers<void>()
+      const client = await Bun.connect({
+        unix: path.join(route.folder, "proxy.sock"),
+        socket: { data() {}, close: () => done.resolve(), error: () => done.resolve() },
+      })
+      client.write("CONNECT pypi.org:443 HTTP/1.1\r\n\r\n")
+      await done.promise
+      expect(seen.at(-1)).toEqual(["pypi.org", 443, RunPaths.hosts()])
+    } finally {
+      check.mockRestore()
+      EgressRuntime.stop()
+    }
+  })
+})
+
 test("Windows refuses the flags, and no flag records nothing", () => {
+  expect(() => takeRunPaths({ sandboxAllowHost: "pypi.org" }, "win32")).toThrow("--sandbox-allow-host")
   expect(() => takeRunPaths({ sandboxHide: os.tmpdir() }, "win32")).toThrow("--sandbox-hide")
   takeRunPaths({}, "win32")
   expect(RunPaths.active()).toBe(false)
@@ -207,6 +472,9 @@ test("a project that runs commands without the sandbox refuses the flags", async
       await claimSandbox()
       RunPaths.set({ read: [extra.path] })
       await expect(claimSandbox()).rejects.toThrow("--sandbox-read")
+      RunPaths.reset()
+      RunPaths.set({ hosts: ["pypi.org"] })
+      await expect(claimSandbox()).rejects.toThrow("--sandbox-allow-host needs the sandbox")
     },
   })
 })
@@ -310,3 +578,29 @@ test("a server without the flags still shows a marked session, and refuses every
     },
   })
 })
+
+test("a run starts beside an agent file that is not valid, and says so", async () => {
+  using model = provider()
+  await using t = await setup(model.url)
+  const file = path.join(t.project, ".openscience", "agents", "scout.md")
+  await Bun.write(file, "---\ndescription: d\nskills:\n  x: true\n---\nBody")
+  const json = await t.run(["do x"])
+  expect(json.code, json.stderr).toBe(0)
+  const events = json.stdout
+    .trim()
+    .split("\n")
+    .map((line) => RunEvents.Event.parse(JSON.parse(line)))
+  expect(events.filter((event) => event.type === "warning")).toMatchObject([
+    { path: file, message: expect.stringMatching(/scout.*skills: /) },
+  ])
+  const text = await t.cli(["run", "--model", `${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_MODEL}`, "do x"])
+  expect(text.code).toBe(0)
+  expect(text.stderr + text.stdout).toContain(file)
+  // The default agent would do the work without the limits of this one.
+  const asked = await t.run(["--agent", "scout", "do x"])
+  expect(asked.code).toBe(2)
+  expect(asked.stdout + asked.stderr).toContain("skills: ")
+  await Bun.write(file, '---\nname: "sc\\eout"\ndescription: d\nskills:\n  x: true\n---\nBody')
+  const escaped = await t.cli(["run", "--model", `${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_MODEL}`, "do x"])
+  expect(escaped.stderr + escaped.stdout).toContain("sc\\x1bout")
+}, 90_000)

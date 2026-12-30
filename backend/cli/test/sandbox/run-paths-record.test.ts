@@ -34,6 +34,29 @@ describe("RunPaths", () => {
     expect(RunPaths.refuses("/anything", "write")).toBeUndefined()
   })
 
+  test("hosts alone limit the network, and switch no path rule on", () => {
+    RunPaths.set({ hosts: ["pypi.org", "*.example.org:8443"] })
+    expect(RunPaths.hosts()?.map((entry) => entry.typed)).toEqual(["pypi.org", "*.example.org:8443"])
+    expect(RunPaths.flagged()).toBe(true)
+    expect(RunPaths.active()).toBe(false)
+    expect(() => RunPaths.set({ hosts: ["pypi.org"] })).toThrow("already set")
+  })
+
+  test("paths alone leave the network as it is", async () => {
+    await using t = await tree()
+    RunPaths.set({ read: ["data"] }, t.root)
+    expect(RunPaths.hosts()).toBeUndefined()
+    expect(RunPaths.flagged()).toBe(true)
+  })
+
+  test("a host that cannot be used names the flag and the reason", () => {
+    expect(() => RunPaths.set({ hosts: ["pypi.org", "10.0.0.1"] })).toThrow(
+      "--sandbox-allow-host 10.0.0.1: IP addresses are not allowed.",
+    )
+    expect(() => RunPaths.set({ hosts: ["*"] })).toThrow(RunPaths.InvalidError)
+    expect(RunPaths.flagged()).toBe(false)
+  })
+
   test("the most specific path decides, and hide always wins", async () => {
     await using t = await tree()
     RunPaths.set(

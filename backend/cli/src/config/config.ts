@@ -1,3 +1,4 @@
+import { BUILTIN_AGENTS } from "@/agent/builtin"
 import { Log } from "../util/log"
 import path from "path"
 import { pathToFileURL } from "url"
@@ -128,6 +129,7 @@ export namespace Config {
             stop: Global.Path.home,
           }),
         )
+    const skipped: SkippedAgent[] = []
     const homeSet = new Set(homeDirectories.map((dir) => path.resolve(dir)))
     for (const dir of homeDirectories) {
       for (const file of CONFIG_FILES) {
@@ -136,7 +138,7 @@ export namespace Config {
         execution = mergeConfigConcatArrays(execution, config)
       }
       const commands = await loadCommand(dir)
-      const agents = mergeDeep(await loadAgent(dir), await loadMode(dir))
+      const agents = mergeDeep(await loadAgent(dir, skipped), await loadMode(dir))
       const plugins = await loadPlugin(dir)
       result.command = mergeDeep(result.command ?? {}, commands)
       result.agent = mergeDeep(result.agent ?? {}, agents)
@@ -218,7 +220,7 @@ export namespace Config {
       }
 
       const commands = await loadCommand(dir)
-      const agents = await loadAgent(dir)
+      const agents = await loadAgent(dir, skipped, local)
       const modes = await loadMode(dir)
       const plugins = await loadPlugin(dir)
       result.command = mergeDeep(result.command ?? {}, commands)
@@ -250,6 +252,15 @@ export namespace Config {
       result = mergeConfigConcatArrays(result, inline)
       execution = mergeConfigConcatArrays(execution, inline)
       log.debug("loaded custom config from OPENSCIENCE_CONFIG_CONTENT")
+    }
+
+    // Another file can define the same agent. Without the wrong one it could do
+    // more than its author wanted, so the whole agent goes.
+    for (const item of skipped) {
+      for (const target of item.local ? [result] : [result, execution]) {
+        delete target.agent?.[item.name]
+        delete target.mode?.[item.name]
+      }
     }
 
     // Load managed config files LAST (highest priority) - enterprise admin-controlled.
@@ -322,6 +333,7 @@ export namespace Config {
       config: result,
       execution,
       directories,
+      skipped,
       executableDirectories: directories.filter((dir) => !projectSet.has(path.resolve(dir))),
       globalRevision: revision,
     }
@@ -398,7 +410,14 @@ export namespace Config {
   }
 
   const AGENT_GLOB = new Bun.Glob("{agent,agents}/**/*.md")
-  async function loadAgent(dir: string) {
+  /** An agent file with a wrong field. Its agent is left out, whatever else defines it. */
+  export type SkippedAgent = { name: string; path: string; issues: string; local: boolean }
+
+  /** The names of fields come from the file, and a terminal acts on control characters. */
+  export const printable = (text: string) =>
+    text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0"))
+
+  async function loadAgent(dir: string, skipped: SkippedAgent[], local = false) {
     const result: Record<string, Agent> = {}
 
     for await (const item of AGENT_GLOB.scan({
@@ -440,7 +459,19 @@ export namespace Config {
         result[config.name] = parsed.data
         continue
       }
-      throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })
+      // A cloned project or another tool can bring such a file, which must not
+      // close OpenScience for the project. One that changes a built-in agent
+      // can be there to limit it, so that agent does not start without it.
+      if (BUILTIN_AGENTS.includes(config.name) || BUILTIN_AGENTS.includes(agentName))
+        throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })
+      const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")
+      skipped.push({
+        name: typeof config.name === "string" ? config.name : agentName,
+        path: item,
+        issues,
+        local,
+      })
+      log.warn("skipped an agent that is not valid", { agent: item, issues })
     }
     return result
   }
@@ -907,9 +938,11 @@ export namespace Config {
           "Run local terminals, kernels, and shell commands inside an OS sandbox (macOS Seatbelt / Linux bubblewrap) that confines writes to authorized project roots. Enabled by default; an explicit false selects full host access.",
         ),
       network: z
-        .enum(["allow", "deny"])
+        .enum(["allow", "deny", "allowlist"])
         .optional()
-        .describe("Whether sandboxed commands may reach the network. Default: deny."),
+        .describe(
+          "Whether sandboxed commands may reach the network. 'allowlist': only the hosts allowed in the Network settings, on ports 80 and 443. Default: deny.",
+        ),
       allowWrite: z
         .array(z.string())
         .optional()
@@ -1574,6 +1607,15 @@ export namespace Config {
             .describe("Tools that should only be available to primary agents."),
           continue_loop_on_deny: z.boolean().optional().describe("Continue the agent loop when a tool call is denied"),
           plan_mode: z.boolean().optional().describe("Replace TodoWrite with PlanWrite and show plan panel in sidebar"),
+          agent_messages: z
+            .object({
+              to_subagent: z.boolean().optional().describe("An agent can write to its running subagents"),
+              to_parent: z.boolean().optional().describe("A subagent can write to the agent that started it"),
+              between_subagents: z.boolean().optional().describe("Subagents of the same agent can write to each other"),
+            })
+            .strict()
+            .optional()
+            .describe("Messages that agents of one task can send to each other while they work"),
           mcp_timeout: z
             .number()
             .int()
@@ -2093,7 +2135,9 @@ export namespace Config {
     return Object.keys(config).every(
       (key) =>
         refreshOnly.has(key as keyof Info) ||
-        (key === "skills" && Object.keys(config.skills ?? {}).every((field) => field === "disabled")),
+        (key === "skills" && Object.keys(config.skills ?? {}).every((field) => field === "disabled")) ||
+        // The tool list is made for each step, so running agents get or lose the tool in their next one.
+        (key === "experimental" && Object.keys(config.experimental ?? {}).every((field) => field === "agent_messages")),
     )
   }
 
@@ -2173,7 +2217,13 @@ export namespace Config {
         // New installations start in the low-friction contained mode. `false`
         // remains an explicit, durable Full access choice for existing users.
         enabled: policy.enabled ?? true,
-        network: policy.network ?? "deny",
+        // A run with a list of hosts limits its commands to them, whatever the user's
+        // own setting is. An administrator's deny stands, and stops the run at launch.
+        network: RunPaths.offline()
+          ? "deny"
+          : RunPaths.hosts() && managed?.network !== "deny"
+            ? "allowlist"
+            : (policy.network ?? "deny"),
         allowWrite: policy.allowWrite ?? [],
         onUnavailable: policy.onUnavailable ?? "error",
         requireProjectTrust: policy.requireProjectTrust ?? false,
@@ -2183,9 +2233,9 @@ export namespace Config {
 
   export async function trustedSandbox(): Promise<Sandbox> {
     const { config } = await trustedSandboxPolicy()
-    // A run with path rules started only because this project uses the sandbox,
+    // A run with rules started only because this project uses the sandbox,
     // which it can do while the setting for all projects is off.
-    return RunPaths.active() ? { ...config, enabled: true } : config
+    return RunPaths.flagged() ? { ...config, enabled: true } : config
   }
 
   /** Merge a patch into the GLOBAL `sandbox` config block, JSONC-preserving. The
@@ -2330,6 +2380,11 @@ export namespace Config {
     }
     if (input.mcp === undefined) return CredentialLifecycle.serialized(write)
     return CredentialLifecycle.mutate("mcp-config.update-global", write)
+  }
+
+  /** The agents that were left out, because their file is not valid. */
+  export async function skippedAgents() {
+    return state().then((x) => x.skipped)
   }
 
   export async function directories() {

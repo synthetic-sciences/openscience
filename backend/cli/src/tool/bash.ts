@@ -25,6 +25,8 @@ import { Agent } from "../agent/agent"
 import { OpenScience } from "@/openscience"
 import { Sandbox } from "@/sandbox/sandbox"
 import { NetworkCommands } from "./network-commands"
+import { HostPrograms } from "@/process/host-programs"
+import { loginHooks } from "@/sandbox/git-hooks"
 import { HostCredentials } from "@/credentials/host"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Filesystem } from "@/util/filesystem"
@@ -36,6 +38,7 @@ import { AuthoritySignal } from "@/project/authority-signal"
 import { KernelEnvironmentMutation } from "@/science/kernel/environment-mutation"
 import { FileOutputReceipts } from "@/file/output-receipts"
 import { RunPaths } from "../sandbox/run-paths"
+import { Network } from "../settings/network"
 import { SafeDirectoryIO } from "../file/safe-directory-io"
 
 const MAX_METADATA_LENGTH = 30_000
@@ -164,7 +167,8 @@ const resolveWasm = (asset: string) => {
   return fileURLToPath(url)
 }
 
-const parser = lazy(async () => {
+/** Exported for tests. */
+export const parser = lazy(async () => {
   const { Parser } = await import("web-tree-sitter")
   const { default: treeWasm } = await import("web-tree-sitter/web-tree-sitter.wasm" as string, {
     with: { type: "wasm" },
@@ -193,6 +197,9 @@ async function created(target: string) {
 }
 
 // TODO: we may wanna rename this tool so it works better on other shells
+/** Listed hosts that refused a session's command for want of a login: the next one asks. */
+const loginHosts = new Set<string>()
+
 export const BashTool = Tool.define("bash", async () => {
   const shell = Shell.forTool()
   log.info("bash tool using shell", { shell })
@@ -344,7 +351,10 @@ export const BashTool = Tool.define("bash", async () => {
           return command[0] === "git" && index > 0 && command[index + 1] ? [path.resolve(cwd, command[index + 1]!)] : []
         }),
       ]
+      // Whether the list of allowed hosts can carry every remote as well.
+      let web = true
       for (const remote of network?.remotes ?? []) {
+        let found = false
         for (const repository of repositories) {
           const url = await $`git remote get-url ${remote}`
             .cwd(repository)
@@ -356,10 +366,26 @@ export const BashTool = Tool.define("bash", async () => {
           const host = NetworkCommands.hostOf(url)
           if (!host) continue
           networkHosts.add(host)
+          found = NetworkCommands.web(url)
           break
         }
+        web &&= found
       }
       if (network && networkHosts.size === 0) networkHosts.add("remote")
+      // A run with a list of hosts keeps to it: nothing is asked, and nothing
+      // more is given. With the setting, a command whose hosts are all listed
+      // needs no approval, and gets no logins. Any other one asks.
+      const listed =
+        RunPaths.hosts() !== undefined ||
+        (!!network &&
+          web &&
+          !network.direct &&
+          ![...networkHosts].some((host) => loginHosts.has(`${ctx.sessionID} ${host}`)) &&
+          authority.sandbox.enforced &&
+          authority.sandbox.network === "allowlist" &&
+          (await Network.listed([...networkHosts].flatMap((host) => [host, NetworkCommands.FILES[host] ?? host]))))
+      const opened = !!network && !listed
+      const logins = NetworkCommands.logins(tree.rootNode)
 
       for (const [directory, access] of directories) {
         SessionFilesystem.assertRunPath(ctx.sessionID, directory, access)
@@ -441,7 +467,8 @@ export const BashTool = Tool.define("bash", async () => {
           patterns: hosts,
           always: hosts,
           metadata: {
-            network: { host: hosts[0], hosts, commands: network.commands },
+            // `listed`: nobody is asked, but a rule that denies the host still stops the command.
+            network: { host: hosts[0], hosts, commands: network.commands, ...(listed ? { listed } : {}) },
             shell: { command: params.command },
           },
         })
@@ -554,6 +581,7 @@ export const BashTool = Tool.define("bash", async () => {
       let exited = false
       let aborted = false
       const stopped: { reason?: string } = {}
+      const withheld: { login: boolean; hooks?: string } = { login: false }
       const { proc, command, kill, sandbox, completion, drain } = await AuthoritySignal.exclusive(async () => {
         const current = await ExecutionAuthority.require({
           projectID: Instance.project.id,
@@ -563,6 +591,18 @@ export const BashTool = Tool.define("bash", async () => {
         if (ExecutionAuthority.narrowed(prepared, current)) {
           throw new Error("Execution authority changed while the shell command was being prepared; retry it")
         }
+        // A command that gets a login finds its programs only where no command
+        // can put one. Without such a git, gh or hf it runs, but gets no login.
+        const fixed = HostPrograms.fixedPath(process.env.PATH, runtime.env?.PATH)
+        const login =
+          opened &&
+          !logins.other &&
+          logins.programs.length > 0 &&
+          logins.programs.every((name) => {
+            const file = path.isAbsolute(name) ? name : name === path.basename(name) && Bun.which(name, { PATH: fixed })
+            return !!file && HostPrograms.trusted(file)
+          })
+        withheld.login = opened && !login && logins.programs.length > 0
         // Build the wrapper only after the final authority check, while trust
         // and filesystem mutations are excluded through durable registration.
         const sandbox = Sandbox.plan({
@@ -574,18 +614,37 @@ export const BashTool = Tool.define("bash", async () => {
           unreadable: OpenScience.kernelSensitivePaths(),
           runtime: {
             python: runtime.binary ?? Bun.which("python3") ?? Bun.which("python") ?? undefined,
-            path: runtime.env?.PATH,
+            path: login ? fixed : runtime.env?.PATH,
           },
           options: current.sandbox,
-          escalateNetwork: !!network,
+          escalateNetwork: opened,
+          agent: true,
         })
         // Publishing credentials travel only with an approved network command,
         // added after the generic sanitizer so nothing else can smuggle them.
-        const credentialEnv = network
-          ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
-          : {}
+        const credentialEnv: Record<string, string> = {}
+        if (login) {
+          const tokens = (await HostCredentials.discover()).filter((item) => logins.services.has(item.service))
+          // git and gh use SSH too, for a remote with an SSH address; hf does not.
+          const ssh = logins.services.has("ssh") || logins.services.has("github")
+          const published = await HostCredentials.publishEnv(sandbox.temporary, tokens, ssh).catch(() => ({}))
+          const hooks = await loginHooks(cwd, published)
+          withheld.hooks = hooks.skipped
+          Object.assign(credentialEnv, hooks.env, {
+            PATH: fixed,
+            // `hf` is a Python program. It and gh also read packages, settings and
+            // compiled files from folders that commands can write in; not here.
+            PYTHONPATH: "",
+            PYTHONSAFEPATH: "1",
+          })
+          if (sandbox.sandboxed && sandbox.temporary)
+            for (const name of Object.keys(Sandbox.cacheEnvironment(sandbox.temporary)))
+              credentialEnv[name] = path.join(sandbox.temporary, "login", name.toLowerCase())
+        }
         return OpenScience.withSubprocessEnv(process.env, async (env, overlay) => {
-          const cache = sandbox.sandboxed ? Sandbox.cacheEnvironment(current.scratch ?? current.workspace) : {}
+          const home = current.scratch ?? current.workspace
+          const cache = sandbox.sandboxed ? Sandbox.cacheEnvironment(home) : {}
+          if (sandbox.sandboxed) await Sandbox.ignoreCache(home)
           let child: ReturnType<typeof spawn>
           const wrapped = await CommandRuntime.wrap({
             file: sandbox.file,
@@ -763,6 +822,20 @@ export const BashTool = Tool.define("bash", async () => {
         resultMetadata.push(GitGuard.RULE)
       }
 
+      // A private repository on a listed host: the command ran without this
+      // computer's logins, which only an approval gives.
+      if (
+        network &&
+        listed &&
+        !RunPaths.hosts() &&
+        NetworkCommands.wantsLogin(network.commands, `${summary.preview}\n${heads.stderr.current()}`)
+      ) {
+        for (const host of networkHosts) loginHosts.add(`${ctx.sessionID} ${host}`)
+        resultMetadata.push(
+          `${[...networkHosts].join(", ")} needs a login, and this command ran without one. Run it again: it then asks for approval and gets this computer's logins.`,
+        )
+      }
+
       if (timedOut) {
         resultMetadata.push(`bash tool terminated command after exceeding timeout ${timeout} ms`)
       }
@@ -777,6 +850,44 @@ export const BashTool = Tool.define("bash", async () => {
       // the text the model sees, not only in the metadata.
       if (proc.exitCode !== null && proc.exitCode !== 0 && !timedOut && !aborted) {
         resultMetadata.push(`Command exited with code ${proc.exitCode}`)
+      }
+
+      if (withheld.login && proc.exitCode !== 0) {
+        resultMetadata.push(
+          `This command did not get this computer's logins, because ${
+            logins.other ? `it also has \`${logins.other}\`` : "its program is in a folder that commands can change"
+          }. If it failed for want of a login, run git, gh or hf in a command of its own.`,
+        )
+      }
+
+      // An installer that needs a private repository says only that git has no login.
+      if (
+        network &&
+        !RunPaths.hosts() &&
+        logins.programs.length === 0 &&
+        proc.exitCode !== 0 &&
+        /could not read Username|terminal prompts disabled|Permission denied \(publickey|Authentication failed for|Repository not found/i.test(
+          `${summary.preview}\n${heads.stderr.current()}`,
+        )
+      ) {
+        resultMetadata.push(
+          "Only git, gh, hf, ssh, scp and rsync get this computer's logins, because an installer runs code of the packages. For a private repository, run git clone in a command of its own, then install from that folder.",
+        )
+      }
+
+      if (withheld.hooks) {
+        resultMetadata.push(
+          `The project's git hooks in ${withheld.hooks} did not run, because this command had this computer's logins. Commit, and run the checks of the project, in a command without git push, gh or hf.`,
+        )
+      }
+
+      // Killed from outside this tool: another OpenScience process that changed
+      // the sandbox settings, for example, or the system when memory ran out.
+      if (proc.exitCode === null && !timedOut && !aborted) {
+        const signal = proc.signalCode ? ` (${proc.signalCode})` : ""
+        resultMetadata.push(
+          `The command was stopped before it finished${signal}, and not by this tool. Its output and its work can be incomplete: check before you rely on them, or run it again.`,
+        )
       }
 
       const notes =

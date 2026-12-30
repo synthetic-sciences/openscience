@@ -5,7 +5,7 @@
 // (routes/settings/sandbox.ts) reports backend availability, persists the
 // config, and runs the empirical self-test the browser can't. Mirrors the
 // `openscience sandbox` CLI.
-import { Component, For, Show, createResource, createSignal, createUniqueId } from "solid-js"
+import { Component, For, Show, createMemo, createResource, createSignal, createUniqueId } from "solid-js"
 import { Select } from "@synsci/ui/select"
 import { Button } from "@synsci/ui/button"
 import { Switch } from "@synsci/ui/switch"
@@ -14,13 +14,15 @@ import { showToast } from "@synsci/ui/toast"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { usePlatform } from "@/context/platform"
 import { settingsApi } from "./api"
+import { useSettingsNav } from "./nav"
+import { networkChoice, networkChoices, networkSummary, type SandboxNetwork } from "./sandbox-network"
 import { PanelBody, PanelHeader, PanelScroll, Section, steady } from "./_shared"
 import "./preference-panels.css"
 import "./sandbox.css"
 
 interface SandboxConfig {
   enabled?: boolean
-  network?: "allow" | "deny"
+  network?: SandboxNetwork
   allowWrite?: string[]
   onUnavailable?: "warn" | "error" | "allow"
   requireProjectTrust?: boolean
@@ -54,10 +56,6 @@ interface SelfTest {
 type WriteKey = "enabled" | "trust" | "network" | "fallback" | "paths"
 type PendingWrite = { body: SandboxConfig; key: WriteKey; failure: string }
 
-const NETWORK_OPTS = [
-  { value: "allow" as const, label: "Allow" },
-  { value: "deny" as const, label: "Deny" },
-]
 const UNAVAILABLE_OPTS = [
   { value: "warn" as const, label: "Warn & run" },
   { value: "error" as const, label: "Refuse" },
@@ -67,6 +65,7 @@ const UNAVAILABLE_OPTS = [
 const Sandbox: Component = () => {
   const sdk = useGlobalSDK()
   const platform = usePlatform()
+  const navigate = useSettingsNav()
   const fetchFn = platform.fetch ?? fetch
   const call = <T,>(path: string, init?: RequestInit) =>
     settingsApi<T>(sdk.url, fetchFn, `/settings/sandbox${path}`, init)
@@ -122,7 +121,10 @@ const Sandbox: Component = () => {
     const capability = status()?.networkIsolation
     return capability === "deny_all" || (capability === undefined && nativeBackendActive())
   }
-  const effectiveNetwork = () => (networkDenyEnforced() ? "deny" : (config().network ?? "deny"))
+  // Select takes a new list of options as a new choice. Without the memo, each
+  // save makes a new list, and that saves again without end.
+  const networkOptions = createMemo(() => networkChoices(networkDenyEnforced()))
+  const network = () => networkChoice(config().network, networkDenyEnforced())
   const pendingConfig = (base: SandboxConfig) =>
     writeQueue.reduce((current, item) => ({ ...current, ...item.body }), base)
 
@@ -313,11 +315,7 @@ const Sandbox: Component = () => {
                             </div>
                             <div>
                               <dt>Network</dt>
-                              <dd>
-                                {networkDenyEnforced()
-                                  ? "All network access is denied."
-                                  : "Network isolation is unavailable."}
-                              </dd>
+                              <dd>{networkSummary(network().value, networkDenyEnforced())}</dd>
                             </div>
                             <Show when={s().reason}>
                               <div>
@@ -363,17 +361,23 @@ const Sandbox: Component = () => {
                       <strong>Network access</strong>
                       <span>
                         {networkDenyEnforced()
-                          ? "This backend always denies network access, including loopback, LAN, link-local, and metadata endpoints."
+                          ? networkSummary(network().value, true)
                           : "Allow permits outbound network access while loopback remains blocked."}
+                        <Show when={network().value === "allowlist"}>
+                          {" "}
+                          <button type="button" class="settings-inline-link" onClick={() => navigate("network")}>
+                            Edit hosts
+                          </button>
+                        </Show>
                       </span>
                     </div>
                     <Select
                       aria-label="Network access"
-                      options={NETWORK_OPTS}
-                      current={NETWORK_OPTS.find((o) => o.value === effectiveNetwork())}
+                      options={networkOptions()}
+                      current={network()}
                       value={(o) => o.value}
                       label={(o) => o.label}
-                      disabled={busy("network") || unavailable() || networkDenyEnforced()}
+                      disabled={busy("network") || unavailable()}
                       onSelect={(o) => o && patch({ network: o.value }, "network", "Couldn't update network policy")}
                       variant="secondary"
                       size="small"

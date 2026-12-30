@@ -21,16 +21,23 @@ import { RunEvents } from "../run-events"
 import { SafeFileIO } from "../../file/safe-io"
 import { SubtaskAttachments } from "../../session/subtask-attachments"
 import { detectImageMime } from "../../util/image"
-import type { MessageV2 } from "@/session/message-v2"
+import { MessageV2 } from "@/session/message-v2"
 import os from "node:os"
 import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionWake } from "@/session/wake"
 import { SessionFilesystem } from "@/session/filesystem"
 import { SessionWorkspace } from "@/session/workspace"
 import { Instance } from "@/project/instance"
 import { Storage } from "@/storage/storage"
 import { ProjectAccess } from "@/project/access"
 import { Vcs } from "@/project/vcs"
+import { EgressRuntime } from "@/sandbox/egress-runtime"
+import { ToolVisibility } from "../../tool/visibility"
+import { Config } from "@/config/config"
 import { RunPaths } from "@/sandbox/run-paths"
+import { HostPrograms } from "@/process/host-programs"
+import { Sandbox } from "@/sandbox/sandbox"
 import { Filesystem } from "@/util/filesystem"
 
 const TOOL: Record<string, [string, string]> = {
@@ -48,6 +55,7 @@ const TOOL: Record<string, [string, string]> = {
   literature: ["Literature", UI.Style.TEXT_DIM_BOLD],
   recall: ["Recall", UI.Style.TEXT_DIM_BOLD],
   task: ["Task", UI.Style.TEXT_INFO_BOLD],
+  send_message: ["Message", UI.Style.TEXT_INFO_BOLD],
   apply_patch: ["Patch", UI.Style.TEXT_SUCCESS_BOLD],
   python: ["Python", UI.Style.TEXT_DANGER_BOLD],
   compute_job: ["Job", UI.Style.TEXT_DANGER_BOLD],
@@ -88,15 +96,24 @@ export type RunInput = {
   delegation?: "off" | "light" | "standard" | "high"
   /** Model workers run on, provider/model. */
   workerModel?: string
+  /** Agents that this process left out. With --attach, only the server knows. */
+  skipped?: Config.SkippedAgent[]
   /** How the lead treats decision points; auto-approve defaults to autonomous. */
   autonomy?: "interactive" | "balanced" | "autonomous"
   /** Wall-clock budget for the work, in seconds. */
   deadline?: number
   /** Stream child-session events and roll their usage into done (default true). */
   workers?: boolean
+  /** More messages for the agent while it works, one JSON object per line. */
+  messages?: ReadableStream<Uint8Array>
   /** Sink for JSON events; defaults to the process stdout. */
   stdout?: { write(text: string): unknown }
 }
+
+const leftOut = (agent: Config.SkippedAgent) =>
+  Config.printable(
+    `The agent ${agent.name} was left out, because its file is not valid. ${agent.path}: ${agent.issues}`,
+  )
 
 /** Record the --sandbox-* flags. Runs before the project loads, so nothing in
  * the project acts first. Exported for tests. */
@@ -105,6 +122,10 @@ export function takeRunPaths(
     sandboxRead?: string | string[]
     sandboxReadWrite?: string | string[]
     sandboxHide?: string | string[]
+    sandboxAllowHost?: string | string[]
+    sandboxEnv?: string | string[]
+    sandboxPath?: string | string[]
+    deny?: string | string[]
     attach?: string
   },
   platform: NodeJS.Platform = process.platform,
@@ -115,15 +136,34 @@ export function takeRunPaths(
     "read-write": list(args.sandboxReadWrite),
     hide: list(args.sandboxHide),
   }
-  const used = RunPaths.RULES.find((rule) => input[rule].length)
+  const hosts = list(args.sandboxAllowHost)
+  const deny = list(args.deny)
+  const env = list(args.sandboxEnv)
+  const folders = list(args.sandboxPath)
+  const rule =
+    RunPaths.RULES.find((rule) => input[rule].length) ??
+    (hosts.length ? "allow-host" : env.length ? "env" : folders.length ? "path" : undefined)
+  const used = rule ? `--sandbox-${rule}` : deny.length ? "--deny" : undefined
   if (!used) return
   if (args.attach !== undefined)
     throw new RunPaths.InvalidError(
-      `--sandbox-${used} cannot be used with --attach: the server is another process and would not apply it.`,
+      `${used} cannot be used with --attach: the server is another process and would not apply it.`,
     )
   if (platform === "win32")
-    throw new RunPaths.InvalidError(`--sandbox-${used} cannot be used on Windows, which has no OpenScience sandbox.`)
-  RunPaths.set(input)
+    throw new RunPaths.InvalidError(`${used} cannot be used on Windows, which has no OpenScience sandbox.`)
+  const unknown = deny.find((name) => !ToolVisibility.DENIABLE.includes(name))
+  if (unknown !== undefined)
+    throw new RunPaths.InvalidError(
+      `--deny ${unknown}: there is no such permission. Use one of: ${ToolVisibility.DENIABLE.join(", ")}.`,
+    )
+  const none = hosts.includes("none")
+  if (none && hosts.some((host) => host !== "none"))
+    throw new RunPaths.InvalidError("--sandbox-allow-host none cannot be used together with a host.")
+  if (deny.includes("network") && hosts.length && !none)
+    throw new RunPaths.InvalidError(
+      "--deny network cannot be used together with a host in --sandbox-allow-host. The list alone already closes every other host.",
+    )
+  RunPaths.set({ ...input, ...(hosts.length ? { hosts: none ? [] : hosts } : {}), deny, env, path: folders })
 }
 
 /** The folders every session of this run may write in. */
@@ -136,17 +176,34 @@ async function ownFolders() {
  * covers a folder the run itself needs. Exported for tests. */
 export async function claimSandbox() {
   const flagged = RunPaths.RULES.flatMap((rule) => RunPaths.entries(rule))
-  const first = flagged[0]
-  if (!first) return
+  const hosts = RunPaths.hosts()
+  if (!RunPaths.flagged()) return
+  const rule =
+    flagged[0]?.rule ??
+    (hosts ? "allow-host" : RunPaths.variables().length ? "env" : RunPaths.folders().length ? "path" : undefined)
+  const flag = rule ? `--sandbox-${rule}` : "--deny"
   const status = await ProjectAccess.status(Instance.project)
   if (!status.sandboxStatus.available)
     throw new RunPaths.InvalidError(
-      `--sandbox-${first.rule} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
+      `${flag} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
     )
   if (!ProjectAccess.sandboxed(status))
     throw new RunPaths.InvalidError(
-      `--sandbox-${first.rule} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
+      `${flag} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
     )
+  if (hosts?.length) {
+    if (status.sandbox.network !== "allowlist")
+      throw new RunPaths.InvalidError(
+        "--sandbox-allow-host cannot be used: an administrator of this computer denies commands the network.",
+      )
+    // Now, so that no model request is spent on a run whose commands cannot start.
+    const backend = Sandbox.backend()
+    try {
+      if (backend !== "none") EgressRuntime.route(backend)
+    } catch (error) {
+      throw new RunPaths.InvalidError(error instanceof Error ? error.message : String(error))
+    }
+  }
   // Every sandboxed command gets a private folder in here.
   const temp = await fs.realpath(os.tmpdir())
   for (const entry of flagged) {
@@ -155,13 +212,30 @@ export async function claimSandbox() {
         `--sandbox-${entry.rule} ${entry.typed}: commands need the temporary folder ${temp}.`,
       )
   }
-  RunPaths.own(await ownFolders())
+  const own = await ownFolders()
+  RunPaths.own(own)
+  // A folder that commands cannot see would be skipped without a word, and
+  // another program of the same name would run.
+  const visible = [
+    ...own,
+    "/usr",
+    ...HostPrograms.userPath().split(path.delimiter).filter(Boolean),
+    ...(["read", "read-write"] as const).flatMap((rule) => RunPaths.entries(rule).flatMap((e) => [e.path, e.typed])),
+  ]
+  for (const folder of RunPaths.folders()) {
+    if (RunPaths.refuses(folder, "read"))
+      throw new RunPaths.InvalidError(`--sandbox-path ${folder}: --sandbox-hide hides this folder.`)
+    if (!visible.some((root) => Filesystem.contains(root, folder)))
+      throw new RunPaths.InvalidError(
+        `--sandbox-path ${folder}: commands cannot read this folder. Also give --sandbox-read ${folder}.`,
+      )
+  }
 }
 
 /** A session this process may continue: one without rules, or one that gets the
  * rules of this run and keeps the mark. */
 async function claimSession(sessionID: string) {
-  if (!RunPaths.active()) return Session.assertRunPathsOf(sessionID)
+  if (!RunPaths.flagged()) return Session.assertRunPathsOf(sessionID)
   await Storage.read(["session", Instance.project.id, sessionID]).catch((error) => {
     if (!Storage.NotFoundError.isInstance(error)) throw error
     throw new RunPaths.InvalidError(`Session not found: ${sessionID}`)
@@ -262,6 +336,26 @@ export function claimToolPartEmission(emitted: Set<string>, part: MessageV2.Tool
   return true
 }
 
+function parseLine(line: string): unknown {
+  try {
+    return JSON.parse(line)
+  } catch {
+    return undefined
+  }
+}
+
+async function readLines(stream: ReadableStream<Uint8Array>, each: (line: string) => void) {
+  const decoder = new TextDecoder()
+  let rest = ""
+  const take = (text: string) => {
+    const lines = (rest + text).split("\n")
+    rest = lines.pop()!
+    lines.filter((line) => line.trim()).forEach(each)
+  }
+  for await (const bytes of stream) take(decoder.decode(bytes, { stream: true }))
+  take(decoder.decode() + "\n")
+}
+
 /** Run one prompt (or command) to completion and return the process exit code. */
 export async function execute(input: RunInput): Promise<number> {
   const sdk = input.sdk
@@ -335,6 +429,10 @@ export async function execute(input: RunInput): Promise<number> {
     }
   }
 
+  // The default agent instead would run without the limits of the one asked for.
+  const missing = input.skipped?.find((item) => item.name === input.agent)
+  if (missing) return usage(leftOut(missing))
+
   const agent = await (async () => {
     if (!input.agent) return "research"
     const found = (await sdk.app.agents(undefined, { throwOnError: true })).data.find(
@@ -371,6 +469,12 @@ export async function execute(input: RunInput): Promise<number> {
   let tokens = RunEvents.tokens()
   let cost = 0
   const errored = Promise.withResolvers<void>()
+  // The session works, or the run ended before it did.
+  const begun = Promise.withResolvers<void>()
+  // Messages from stdin on their way into the session.
+  let writing = 0
+  // How many there were: one can arrive and be written during another check.
+  let writes = 0
 
   // The root session plus every descendant created by delegation; requests
   // from unrelated sessions on a shared server are left alone.
@@ -439,6 +543,9 @@ export async function execute(input: RunInput): Promise<number> {
   const pendingBackground = new Set<string>()
   // Compute jobs the lead started and has not yet seen settle.
   const pendingCompute = new Set<string>()
+  // The wakes that arrived: a job that ends as its dispatch returns can wake
+  // the lead before the event of that dispatch is read.
+  const wakes: string[] = []
 
   const deadline = input.deadline ? Date.now() + input.deadline * 1000 : undefined
   const rootBusy = () =>
@@ -460,20 +567,43 @@ export async function execute(input: RunInput): Promise<number> {
     if (await rootBusy()) return true
     const messages = (await sdk.session.messages({ sessionID }).catch(() => undefined))?.data ?? []
     if ((messages.at(-1)?.info.id ?? "") > seen) return true
-    const answered = new Set(messages.flatMap((item) => (item.info.role === "assistant" ? [item.info.parentID] : [])))
-    return messages.some((item) => item.info.role === "user" && !answered.has(item.info.id))
+    const newest = messages.findLast((item) => item.info.role === "user")
+    return !!newest && !SessionWake.answered(messages, newest.info.id)
   }
   // Ends the run once the root has neither a turn running nor one starting;
   // a turn that started meanwhile ends the run at its own idle.
-  const guard = () =>
+  const guard = () => {
+    const before = writes
     setTimeout(async () => {
-      if (finished || (await rootBusy())) return
+      if (finished || (await rootBusy()) || writes !== before) return
       finished = true
       controller.abort()
     }, IDLE_GRACE_MS.settled)
+  }
   const processor = (async () => {
     for await (const event of events.stream) {
       if (finished) break
+      if (
+        event.type === "session.status" &&
+        event.properties.sessionID === sessionID &&
+        event.properties.status.type !== "idle"
+      )
+        begun.resolve()
+      if (event.type === "compute.job.started" || event.type === "compute.job.ended") {
+        const id = event.properties.sessionID
+        if (id !== sessionID && (input.workers === false || !(await related(id)))) continue
+        const tag = { sessionID: id, ...(id === sessionID ? {} : { parentID: parentOf.get(id) }) }
+        if (event.type === "compute.job.started")
+          emit({ type: "job_started", id: event.properties.id, pid: event.properties.pid, ...tag })
+        else
+          emit({
+            type: "job_ended",
+            id: event.properties.id,
+            status: event.properties.status as RunEvents.JobEnded["status"],
+            ...tag,
+          })
+        continue
+      }
       if (event.type === "message.part.updated") {
         const part = event.properties.part
         if (part.sessionID !== sessionID) {
@@ -500,8 +630,10 @@ export async function execute(input: RunInput): Promise<number> {
         // The wake for a compute job arrives in this session as a synthetic
         // text part naming the job: it is the signal that the job is no longer
         // pending, whether it ended or could not be watched.
-        if (part.type === "text" && part.synthetic && pendingCompute.size > 0)
+        if (part.type === "text" && part.synthetic && part.text.startsWith("Compute job ")) {
+          wakes.push(part.text)
           for (const id of [...pendingCompute]) if (part.text.includes(id)) pendingCompute.delete(id)
+        }
 
         if (part.type === "tool" && (part.state.status === "completed" || part.state.status === "error")) {
           if (!claimToolPartEmission(emittedToolParts, part)) continue
@@ -509,14 +641,16 @@ export async function execute(input: RunInput): Promise<number> {
             const job = part.state.metadata?.jobId
             if (part.state.metadata?.background === true && typeof job === "string") pendingBackground.add(job)
           }
-          // A compute job outlives the turn that waited on it and wakes the
+          // A compute job outlives the turn that started it and wakes the
           // lead when it settles, so a run that ended at the lead's idle would
           // stop with the work still computing and the wake unheard. Only a
-          // wait that armed a wake is tracked, and the wake itself clears it.
+          // call that armed a wake is tracked, and the wake itself clears it.
           if (part.tool === "compute_job" && part.state.status === "completed") {
-            const job = (part.state.metadata as { compute_job?: { job?: { id?: unknown } } })?.compute_job?.job
-            if (typeof job?.id === "string" && part.state.output.includes('"will_wake": true'))
-              pendingCompute.add(job.id)
+            const call = (part.state.metadata as { compute_job?: { job?: { id?: unknown }; will_wake?: unknown } })
+              ?.compute_job
+            const id = call?.job?.id
+            if (typeof id === "string" && call?.will_wake === true && !wakes.some((text) => text.includes(id)))
+              pendingCompute.add(id)
           }
           if (emit({ type: "tool_use", part })) continue
           const [tool, color] = TOOL[part.tool] ?? [part.tool, UI.Style.TEXT_INFO_BOLD]
@@ -589,7 +723,12 @@ export async function execute(input: RunInput): Promise<number> {
 
       if (event.type === "session.idle" && event.properties.sessionID === sessionID) {
         if (pendingBackground.size === 0 && pendingCompute.size === 0) {
-          if (!(await turnOwed())) break
+          const before = writes
+          if (!(await turnOwed()) && writing === 0 && writes === before) {
+            // From here on a message from stdin is too late.
+            finished = true
+            break
+          }
           guard()
           continue
         }
@@ -672,6 +811,11 @@ export async function execute(input: RunInput): Promise<number> {
 
   const parts: RunEvents.User["parts"] = [...input.files, { type: "text", text: input.message }]
   emit({ type: "user", parts, command: input.command })
+  for (const agent of input.skipped ?? []) {
+    const message = leftOut(agent)
+    if (!emit({ type: "warning", message, path: agent.path }))
+      UI.println(UI.Style.TEXT_WARNING_BOLD + "!", UI.Style.TEXT_NORMAL, message)
+  }
 
   // Headless runs keep delegation: child sessions stream into this run with
   // their parent ids and their usage rolls into `done`. A denied tool call
@@ -696,6 +840,40 @@ export async function execute(input: RunInput): Promise<number> {
     ...(delegationSettings ? { delegationSettings } : {}),
     ...(deadline ? { deadline } : {}),
   }
+  // A follow-up is a request like the first one, with the same settings. Each
+  // is written before the next, so the agent reads them in order.
+  const receive = async (line: string) => {
+    const incoming = RunEvents.Incoming.safeParse(parseLine(line))
+    const id = incoming.data?.id ?? RunEvents.Incoming.pick({ id: true }).safeParse(parseLine(line)).data?.id
+    const answer = (status: RunEvents.Message["status"], error?: string) => {
+      if (emit({ type: "message", id, status, error })) return
+      printEvent(UI.Style.TEXT_INFO_BOLD, "Message", [status.replace("_", " "), error].filter(Boolean).join(": "))
+    }
+    if (!incoming.success) return answer("failed", 'expected one JSON object per line: {"id": "1", "message": "text"}')
+    await begun.promise
+    if (finished) return answer("too_late")
+    writing++
+    writes++
+    await SessionPrompt.prompt({
+      sessionID,
+      agent,
+      model,
+      parts: [{ type: "text", text: incoming.data.message }],
+      ...controls,
+      delegationSettings: delegationSettings && MessageV2.DelegationSettings.parse(delegationSettings),
+      ...(input.bare ? { tools: { "*": false } } : {}),
+      noReply: true,
+    })
+      .then((message) => {
+        answer("accepted")
+        void SessionWake.answer({ sessionID, messageID: message.info.id })
+      })
+      .catch((error: unknown) => answer("failed", error instanceof Error ? error.message : String(error)))
+      .finally(() => writing--)
+  }
+  let received = Promise.resolve()
+  const reading = input.messages && readLines(input.messages, (line) => (received = received.then(() => receive(line))))
+  reading?.catch(() => undefined)
   const result = input.command
     ? await sdk.session.command({
         sessionID,
@@ -730,7 +908,7 @@ export async function execute(input: RunInput): Promise<number> {
   // its report. A worker quicker than the grace has already left the pending
   // set by now while the root is still busy on its report, so a busy root is
   // waited for too. Bounded by the run's deadline when it has one.
-  if (!settled && (pendingBackground.size > 0 || pendingCompute.size > 0 || (await turnOwed()))) {
+  if (!settled && (pendingBackground.size > 0 || pendingCompute.size > 0 || (await turnOwed()) || writing > 0)) {
     while (!settled) {
       if (deadline && Date.now() > deadline + IDLE_GRACE_MS.settled) break
       settled = await settle(processor, 5_000)
@@ -738,6 +916,8 @@ export async function execute(input: RunInput): Promise<number> {
   }
   finished = true
   controller.abort()
+  begun.resolve()
+  await received
 
   if (failed && (!settled || !started)) {
     await settle(errored.promise, 250)
@@ -830,6 +1010,11 @@ export const RunCommand = cmd({
         type: "boolean",
         describe: "reject every permission request for this run (the default when stdin is not a terminal)",
       })
+      .option("stdin-messages", {
+        type: "boolean",
+        describe:
+          'read more messages for the agent from stdin while it works, one JSON object per line: {"id": "1", "message": "text"}',
+      })
       .option("sandbox-read", {
         type: "string",
         describe: "file or folder this run may read but never write (repeatable)",
@@ -841,6 +1026,24 @@ export const RunCommand = cmd({
       .option("sandbox-hide", {
         type: "string",
         describe: "file or folder this run must not read or write (repeatable)",
+      })
+      .option("sandbox-allow-host", {
+        type: "string",
+        describe:
+          "host that commands of this run may reach, and no other: pypi.org, *.pypi.org for its subdomains, or host:port (repeatable); none for no host",
+      })
+      .option("sandbox-env", {
+        type: "string",
+        describe: "NAME=VALUE: a variable that commands of this run get; not for secrets (repeatable)",
+      })
+      .option("sandbox-path", {
+        type: "string",
+        describe: "folder that comes first in the PATH of commands of this run; it gives no access (repeatable)",
+      })
+      .option("deny", {
+        type: "string",
+        describe:
+          "permission this run does not have, whatever is configured or approved: modal, remote_compute, provider_compute, task, webfetch, external_directory, ... (repeatable)",
       })
       .option("variant", {
         type: "string",
@@ -859,7 +1062,7 @@ export const RunCommand = cmd({
       })
       .option("worker-model", {
         type: "string",
-        describe: "explicit worker model for this run, provider/model (default: Settings → General → Subagents)",
+        describe: "explicit worker model for this run, provider/model (default: Settings → Subagents)",
       })
       .option("autonomy", {
         type: "string",
@@ -880,6 +1083,10 @@ export const RunCommand = cmd({
   handler: async (args) => {
     if (args.autoApprove && args.denyPrompts) {
       UI.error("--auto-approve and --deny-prompts are mutually exclusive")
+      process.exit(RunEvents.ExitCode.usage)
+    }
+    if (args.stdinMessages && args.attach) {
+      UI.error("--stdin-messages does not work with --attach")
       process.exit(RunEvents.ExitCode.usage)
     }
     try {
@@ -941,7 +1148,7 @@ export const RunCommand = cmd({
     }
 
     const typed = runMessage([...args.message, ...(args["--"] || [])])
-    const piped = await pipedInput(typed.trim().length > 0)
+    const piped = args.stdinMessages ? undefined : await pipedInput(typed.trim().length > 0)
     const message = piped === undefined ? typed : typed + "\n" + piped
 
     if (message.trim().length === 0 && !args.command) {
@@ -951,7 +1158,7 @@ export const RunCommand = cmd({
 
     const policy: RunPolicy = args.autoApprove
       ? "allow"
-      : args.denyPrompts || !process.stdin.isTTY
+      : args.denyPrompts || args.stdinMessages || !process.stdin.isTTY
         ? "deny"
         : "interactive"
 
@@ -986,6 +1193,8 @@ export const RunCommand = cmd({
         workerModel: args.workerModel,
         autonomy: args.autonomy,
         deadline: args.deadline,
+        messages: args.stdinMessages ? Bun.stdin.stream() : undefined,
+        skipped: args.attach ? [] : await Config.skippedAgents(),
       })
     }
 

@@ -11604,7 +11604,7 @@ export class OpenScienceClient extends HeyApiClient {
   public putSettingsSandbox<ThrowOnError extends boolean = false>(
     parameters?: {
       enabled?: boolean
-      network?: "allow" | "deny"
+      network?: "allow" | "deny" | "allowlist"
       allowWrite?: Array<string>
       onUnavailable?: "warn" | "error" | "allow"
       requireProjectTrust?: boolean

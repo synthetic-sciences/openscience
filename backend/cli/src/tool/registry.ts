@@ -56,6 +56,7 @@ import { Identifier } from "../id/id"
 import { RecallTool } from "./recall"
 import { NotebookRunsTool } from "./notebook-runs"
 import { WorkerStatusTool } from "./worker-status"
+import { SendMessageTool } from "./send-message"
 import { WorkerSettings } from "@/config/worker-settings"
 import { ToolVisibility } from "./visibility"
 import { researchSearchConfigured } from "./research-search"
@@ -194,6 +195,7 @@ export namespace ToolRegistry {
 
   async function all(): Promise<Tool.Info[]> {
     const custom = await state().then((x) => x.custom)
+    const messages = Object.values((await Config.get()).experimental?.agent_messages ?? {}).includes(true)
 
     return [
       InvalidTool,
@@ -214,6 +216,7 @@ export namespace ToolRegistry {
       RecallTool,
       NotebookRunsTool,
       WorkerStatusTool,
+      ...(messages ? [SendMessageTool] : []),
       ...(Flag.OPENSCIENCE_EXPERIMENTAL_LSP_TOOL ? [LspTool] : []),
       ...(Flag.OPENSCIENCE_EXPERIMENTAL_PLAN_MODE && Flag.OPENSCIENCE_CLIENT === "cli"
         ? [PlanExitTool, PlanEnterTool]
@@ -336,6 +339,7 @@ export namespace ToolRegistry {
       BrowserSettings.get().catch(() => undefined),
     ])
     const usePatch = usesPatch(model.modelID)
+    const messages = (await Config.get()).experimental?.agent_messages
     const result = await Promise.all(
       tools
         .filter((t) => {
@@ -352,6 +356,12 @@ export namespace ToolRegistry {
           if (t.id === "github_source") return hasGitHubFiles
           // The readout is about the person's Deep/Fast lists: no list, no tool.
           if (t.id === "worker_status") return hasWorkerList
+          // Only for an agent that can have somebody to write to.
+          if (t.id === "send_message")
+            return (
+              (!!messages?.to_subagent && enabled("task")) ||
+              (agent?.mode !== "primary" && !!(messages?.to_parent || messages?.between_subagents))
+            )
           // Likewise without an image account: the environment already says
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.

@@ -98,7 +98,11 @@ export namespace HostCredentials {
    * tools read, plus a git credential helper that answers with the GitHub
    * token so HTTPS pushes never prompt. The helper lives in the command's
    * private temporary directory, which the sandbox already exposes. */
-  export async function publishEnv(directory: string | undefined, found: Found[]): Promise<Record<string, string>> {
+  export async function publishEnv(
+    directory: string | undefined,
+    found: Found[],
+    ssh = true,
+  ): Promise<Record<string, string>> {
     const env: Record<string, string> = {}
     // Unsandboxed commands have no private temporary directory; the helper
     // never embeds a token (it echoes $GH_TOKEN), so a plain temp dir is fine.
@@ -126,13 +130,17 @@ export namespace HostCredentials {
           ].join("\n"),
           { mode: 0o700 },
         )
-        env.GIT_CONFIG_COUNT = "2"
+        env.GIT_CONFIG_COUNT = "3"
+        // The empty one drops the helpers that a repository's own config names.
         env.GIT_CONFIG_KEY_0 = "credential.https://github.com.helper"
-        env.GIT_CONFIG_VALUE_0 = `!${helper}`
-        env.GIT_CONFIG_KEY_1 = "credential.https://github.com.useHttpPath"
-        env.GIT_CONFIG_VALUE_1 = "false"
+        env.GIT_CONFIG_VALUE_0 = ""
+        env.GIT_CONFIG_KEY_1 = "credential.https://github.com.helper"
+        env.GIT_CONFIG_VALUE_1 = `!${helper}`
+        env.GIT_CONFIG_KEY_2 = "credential.https://github.com.useHttpPath"
+        env.GIT_CONFIG_VALUE_2 = "false"
       }
     }
+    if (!ssh) return env
     // SSH remotes authenticate through the user's agent; host keys for a first
     // contact are accepted the way a fresh clone would, since the user just
     // approved this exact command.

@@ -35,6 +35,7 @@ export const SETTINGS_PANEL_IDS = [
   "usage",
   "models",
   "local-models",
+  "subagents",
   "skills",
   "scientific-tools",
   "connectors",
@@ -109,6 +110,13 @@ export const SETTINGS_PANELS: SettingsPanel[] = [
     icon: "hard-drive",
     section: "inference",
     component: lazy(() => import("./LocalModels")),
+  },
+  {
+    id: "subagents",
+    title: "Subagents",
+    icon: "network",
+    section: "inference",
+    component: lazy(() => import("./SubagentsPanel")),
   },
   // ── Capabilities ──
   {

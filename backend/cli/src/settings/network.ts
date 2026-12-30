@@ -1,5 +1,6 @@
 import path from "path"
 import fs from "fs/promises"
+import os from "os"
 import { BlockList, isIP } from "net"
 import { lookup } from "node:dns/promises"
 import { request as httpRequest } from "node:http"
@@ -503,6 +504,13 @@ export namespace Network {
     return domains(await get())
   }
 
+  /** Whether a command with the list may reach all of these hosts. */
+  export async function listed(hosts: string[]): Promise<boolean> {
+    const page = await allowlist()
+    const open = await Promise.all(hosts.map(async (host) => domainAllowed(host, page) && !(await isBlocked(host))))
+    return open.every(Boolean)
+  }
+
   function url(raw: string): URL {
     let result: URL
     try {
@@ -592,6 +600,12 @@ export namespace Network {
     return (await get()).blocked.includes(domain)
   }
 
+  /** Whether the blocked hosts are unknown, because their file cannot be read.
+   * `isBlocked` then says no; a caller that nobody watches must refuse instead. */
+  export async function blockedUnreadable(): Promise<boolean> {
+    return (await storedBlocked()).invalid === true
+  }
+
   export interface FetchPolicy {
     /** Called on every hop, the first included, before the blocked-host check
      * and authorize. Throwing refuses the request (the caller's own refusal
@@ -623,6 +637,8 @@ export namespace Network {
     ["10.0.0.0", 8],
     ["100.64.0.0", 10],
     ["127.0.0.0", 8],
+    // Azure's platform endpoint, reachable only from inside a virtual machine.
+    ["168.63.129.16", 32],
     ["169.254.0.0", 16],
     ["172.16.0.0", 12],
     ["192.0.0.0", 24],
@@ -779,6 +795,18 @@ export namespace Network {
     return [...out, ...extra]
   }
 
+  /** Whether an address leads to this computer, in any spelling of it. */
+  function ownAddresses() {
+    const list = new BlockList()
+    for (const item of Object.values(os.networkInterfaces()).flatMap((items) => items ?? []))
+      list.addAddress(item.address.split("%")[0]!, item.family === "IPv6" ? "ipv6" : "ipv4")
+    return (address: string) => {
+      if (isIP(address) === 4) return list.check(address, "ipv4")
+      const embedded = embeddedV4(address)
+      return list.check(address, "ipv6") || (!!embedded && list.check(embedded, "ipv4"))
+    }
+  }
+
   async function assertPublicResolution(target: URL, resolveAddresses?: Resolver, signal?: AbortSignal) {
     let addresses: readonly string[]
     try {
@@ -789,7 +817,8 @@ export namespace Network {
       throw new Error(`Could not safely resolve ${target.hostname}: ${error}`)
     }
     if (!addresses.length) throw new Error(`Could not safely resolve ${target.hostname}: no addresses returned`)
-    const blocked = addresses.find((address) => !addressPublic(address))
+    const own = ownAddresses()
+    const blocked = addresses.find((address) => !addressPublic(address) || own(address))
     if (blocked) {
       const hint = /^198\.(?:18|19)\./.test(blocked)
         ? ". If a TUN proxy supplies synthetic DNS, exclude this host from fake-IP mapping or opt into OPENSCIENCE_DNS_RESOLVER=cloudflare."
@@ -797,6 +826,13 @@ export namespace Network {
       throw new PolicyError(`Network access to non-public address ${blocked} for ${target.hostname} is blocked${hint}`)
     }
     return addresses
+  }
+
+  /** The addresses of a host, looked up once. Throws when one of them is not
+   * public or belongs to this computer. Connect to an address given here, never
+   * to the name again: a second look-up can give another answer. */
+  export async function resolvePublic(host: string, resolveAddresses?: Resolver): Promise<readonly string[]> {
+    return assertPublicResolution(url(`https://${canonicalDomain(host)}`), resolveAddresses)
   }
 
   function redirected(status: number) {

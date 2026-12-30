@@ -5,8 +5,8 @@ import { PermissionNext } from "../permission/next"
 /**
  * The `openscience run --format json` stdout contract: one JSON object per
  * line, each tagged with the root session id. The first five shapes predate
- * this schema and stay byte-compatible; `user`, `reasoning`, `permission`, and
- * `done` are additive. Harness adapters (tooling/harbor) parse exactly these.
+ * this schema and stay byte-compatible; `user`, `reasoning`, `permission`,
+ * `message`, `job_started`, `job_ended`, and `done` are additive. Harness adapters (tooling/harbor) parse exactly these.
  */
 export namespace RunEvents {
   const Base = z.object({
@@ -25,6 +25,9 @@ export namespace RunEvents {
     type: z.literal("error"),
     error: z.object({ name: z.string(), data: z.record(z.string(), z.unknown()) }),
   })
+
+  /** Something that did not stop the run: an agent file that was left out. */
+  export const Warning = Base.extend({ type: z.literal("warning"), message: z.string(), path: z.string().optional() })
 
   export const UserPart = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), text: z.string() }),
@@ -56,6 +59,37 @@ export namespace RunEvents {
     answers: z.array(z.array(z.string())),
   })
   export type Question = z.infer<typeof Question>
+
+  /** What became of one line of `--stdin-messages`. An accepted message is
+   * answered before `done`; the agent does not get one that was too late. */
+  export const Message = Base.extend({
+    type: z.literal("message"),
+    /** The id the sender gave the message. */
+    id: z.string().optional(),
+    status: z.enum(["accepted", "too_late", "failed"]),
+    error: z.string().optional(),
+  })
+  export type Message = z.infer<typeof Message>
+
+  /** A compute job of the run started on this computer. `pid` is the process
+   * that OpenScience started for it, as the host numbers it. */
+  export const JobStarted = Base.extend({
+    type: z.literal("job_started"),
+    id: z.string(),
+    pid: z.number().int().positive(),
+  })
+
+  /** That job ended. A job that is still running when the run ends is stopped
+   * with it, and has no such event. */
+  export const JobEnded = Base.extend({
+    type: z.literal("job_ended"),
+    id: z.string(),
+    status: z.enum(["succeeded", "failed", "cancelled", "interrupted"]),
+  })
+  export type JobEnded = z.infer<typeof JobEnded>
+
+  /** One line of `--stdin-messages`. */
+  export const Incoming = z.object({ id: z.string().optional(), message: z.string().trim().min(1) })
 
   export const Status = z.enum(["completed", "error", "rejected"])
   export type Status = z.infer<typeof Status>
@@ -91,10 +125,14 @@ export namespace RunEvents {
     StepFinish,
     Text,
     Error,
+    Warning,
     User,
     Reasoning,
     Permission,
     Question,
+    Message,
+    JobStarted,
+    JobEnded,
     Done,
   ])
   export type Event = z.infer<typeof Event>

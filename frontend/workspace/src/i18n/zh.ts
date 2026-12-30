@@ -66,6 +66,7 @@ export const dict = {
   "settings.shell.panel.network": "网络",
   "settings.shell.panel.browser": "浏览器",
   "settings.shell.panel.sandbox": "沙盒",
+  "settings.shell.panel.subagents": "子智能体",
   "settings.shell.panel.storage": "存储",
 
   "settings.models.heading": "模型",
