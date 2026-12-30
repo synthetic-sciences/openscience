@@ -488,50 +488,60 @@ test("a message sent while a finished run records its result gets a run of its o
   })
 }, 20_000)
 
-test("a run that ends while a message is being admitted does not take the message with it", async () => {
-  const release = Promise.withResolvers<void>()
-  using fake = provider(async (call) => {
-    if (call === 1) await release.promise
-    return answer(`Answer ${call}`)
-  })
-  await using tmp = await tmpdir({ git: true, config: fake.config })
-  await Instance.provide({
-    directory: tmp.path,
-    init,
-    fn: async () => {
-      const session = await Session.create({ workspace: "project" })
-      const first = submitRun(session.id, "First question.")
-      await until("the first request", () => fake.requests.length === 1)
-      // Admission has found the session busy when it looks this message up.
-      const messageID = Identifier.ascending("message")
-      const get = MessageV2.get
-      const lookups: string[] = []
-      using _ = spyOn(MessageV2, "get").mockImplementation(
-        Object.assign(async (input: Parameters<typeof get>[0]) => {
-          if (input.messageID === messageID && !lookups.length) {
-            lookups.push(messageID)
-            release.resolve()
-            await until("the loop to end", () => SessionPrompt.activeCount() === 0)
-          }
-          return get(input)
-        }, get),
-      )
-      const second = await RuntimeRuns.prompt({
-        sessionID: session.id,
-        messageID,
-        message: "Second question.",
-        effort: "normal",
-        delegation: false,
-        model,
-      })
-      expect(lookups).toHaveLength(1)
-      expect(second.runID).not.toBe((await first).runID)
-      await until("the second run", async () => (await RuntimeRuns.get(session.id, second.runID)).completedAt)
-      const { replies } = await turn(session.id, "Second question.")
-      expect(replies.map((reply) => reply.info.finish)).toEqual(["stop"])
-    },
-  })
-}, 20_000)
+test.each([
+  ["whose loop ends", false],
+  ["that ends completely", true],
+] as const)(
+  "a run %s while a message is being admitted does not take the message with it",
+  async (_, recorded) => {
+    const release = Promise.withResolvers<void>()
+    using fake = provider(async (call) => {
+      if (call === 1) await release.promise
+      return answer(`Answer ${call}`)
+    })
+    await using tmp = await tmpdir({ git: true, config: fake.config })
+    await Instance.provide({
+      directory: tmp.path,
+      init,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        const first = submitRun(session.id, "First question.")
+        await until("the first request", () => fake.requests.length === 1)
+        // Admission has found the session busy when it looks this message up.
+        const messageID = Identifier.ascending("message")
+        const get = MessageV2.get
+        const lookups: string[] = []
+        using _ = spyOn(MessageV2, "get").mockImplementation(
+          Object.assign(async (input: Parameters<typeof get>[0]) => {
+            if (input.messageID === messageID && !lookups.length) {
+              lookups.push(messageID)
+              release.resolve()
+              await until("the loop to end", () => SessionPrompt.activeCount() === 0)
+              if (recorded) await first
+              // Let the first run settle in the process, too.
+              if (recorded) await Bun.sleep(50)
+            }
+            return get(input)
+          }, get),
+        )
+        const second = await RuntimeRuns.prompt({
+          sessionID: session.id,
+          messageID,
+          message: "Second question.",
+          effort: "normal",
+          delegation: false,
+          model,
+        })
+        expect(lookups).toHaveLength(1)
+        expect(second.runID).not.toBe((await first).runID)
+        await until("the second run", async () => (await RuntimeRuns.get(session.id, second.runID)).completedAt)
+        const { replies } = await turn(session.id, "Second question.")
+        expect(replies.map((reply) => reply.info.finish)).toEqual(["stop"])
+      },
+    })
+  },
+  20_000,
+)
 
 test.each([
   ["a crash", false],

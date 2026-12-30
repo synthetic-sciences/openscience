@@ -227,6 +227,9 @@ export namespace RuntimeRuns {
       }
     }
     const active = await RuntimeEvents.activeRun(input.sessionID)
+    // Taken before the record is read: a run that is gone here has a record that
+    // says so, and one that ends later still settles.
+    const execution = active ? executions().get(active) : undefined
     const busy = isBusy()
     if (busy && input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
     // A turn or a direct shell command without a run of its own can still answer
@@ -255,7 +258,6 @@ export namespace RuntimeRuns {
       // The loop can end at any await above, and then answers no further message.
       // Once its run has recorded the result, this message starts its own run.
       // Nothing is awaited between this check and the join.
-      const execution = executions().get(current.run.runID)
       if (!existing && !isBusy() && (execution || finished(current.run))) {
         await execution?.settled
         break join
