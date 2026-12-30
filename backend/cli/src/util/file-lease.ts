@@ -130,7 +130,7 @@ export namespace FileLease {
             await using intent = await LockCoordination.intent(filepath, grace)
             if (await intent.blocked()) return { status: "blocked" as const }
             const handle = await fs.open(filepath, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
-              if (error.code === "EEXIST") return
+              if (LockCoordination.occupied(error)) return
               throw error
             })
             if (handle) return { status: "acquired" as const, handle }

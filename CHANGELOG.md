@@ -20,6 +20,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Experimental, off by default: a main agent and its workers can send messages to each other while they work. Each direction (main agent to subagents, subagents to main agent, between subagents) has its own switch in **Settings → Subagents** and its own field in `experimental.agent_messages`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.
 
+- On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
+
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.
 - Security: the bundled skills no longer give `pip`, `conda` or `npm` commands that install packages by name, apart from a few deployment examples and pinned tool setups. Some of those names did not exist on PyPI, or belonged to someone else, so anyone could have registered one and had the agent install it. The skills and the agent's own instructions now tell it to confirm a package's official name first.
 
