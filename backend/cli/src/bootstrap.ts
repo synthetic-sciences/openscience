@@ -22,6 +22,17 @@ if (process.argv[2] === updateSwap) {
   }
 }
 
+// Runs this program as plain Bun, for a formatter or a language server. The
+// variable is set here, because a launcher that got it would be plain Bun too.
+if (process.argv[2] === "__openscience_bun__") {
+  const child = Bun.spawn([process.execPath, ...process.argv.slice(3)], {
+    env: { ...process.env, BUN_BE_BUN: "1" },
+    stdio: ["inherit", "inherit", "inherit"],
+    windowsHide: true,
+  })
+  process.exit(await child.exited)
+}
+
 // Draws one PDF page and exits, so that a slow page never holds up the server.
 if (process.argv[2] === "__openscience_pdf_page__") {
   const { PdfPage } = await import("./util/pdf-page")

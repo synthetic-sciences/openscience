@@ -80,12 +80,13 @@ async function spawn(command: string, argsOrOptions?: any, maybeOptions?: any) {
       ],
       unreadable: OpenScience.kernelSensitivePaths(),
       options: context.options,
+      environment: environment(options.env),
     })
     const wrapped = WindowsJobLauncher.wrap({ file: sandbox.file, args: sandbox.args })
 
     let child: ChildProcessWithoutNullStreams
     try {
-      const env = environment(options.env)
+      const env = sandbox.environment
       if (sandbox.temporary) {
         env.HOME = sandbox.temporary
         env.XDG_CONFIG_HOME = path.join(sandbox.temporary, "config")
