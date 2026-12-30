@@ -1,0 +1,68 @@
+# Builds wxc-exec.exe, which starts commands in the Windows sandbox, from
+# Microsoft's source without its telemetry component. It publishes nothing: a
+# tested program is put in a release of this repository by hand, and its hash in
+# backend/cli/script/wxc-exec.ts.
+name: Build wxc-exec
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/mxc-build.yml"]
+  push:
+    branches: [feat/windows-sandbox]
+    paths: [".github/workflows/mxc-build.yml"]
+
+permissions:
+  contents: read
+
+env:
+  MXC_COMMIT: 6ed7dd96129b1acce9abcf612a353e5ef93cf20c # v1.3.0
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microsoft/mxc
+          ref: ${{ env.MXC_COMMIT }}
+          persist-credentials: false
+      - name: Build without telemetry
+        shell: bash
+        working-directory: src
+        run: |
+          # Without this file, a release build has no address to send events to.
+          rm -r mxc-sdk/resources/telemetry-component
+          cargo build --locked --release --target x86_64-pc-windows-msvc --no-default-features -p wxc
+          mapfile -t providers < <(find target -name provider_def.rs)
+          test "${#providers[@]}" -gt 0
+          cat "${providers[@]}"
+          ! grep -qi "group_id" "${providers[@]}"
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir out
+          cp src/target/x86_64-pc-windows-msvc/release/wxc-exec.exe out/
+          cp LICENSE.md out/wxc-exec.LICENSE.md
+          cd out && sha256sum * | tee SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: wxc-exec
+          path: out
+          if-no-files-found: error
+  test:
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: wxc-exec
+          path: wxc
+      - uses: ./.github/actions/windows-sandbox-tests
+        with:
+          wxc-exec: wxc/wxc-exec.exe

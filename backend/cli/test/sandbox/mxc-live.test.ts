@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import { existsSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { Global } from "../../src/global"
 import { EgressRuntime } from "../../src/sandbox/egress-runtime"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { GitBash } from "../../src/shell/git-bash"
@@ -24,6 +25,8 @@ describe.skipIf(!live)("Windows sandbox", () => {
     state.root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "mxc live-")))
   })
   afterAll(async () => {
+    // The Git Bash that a test installs, or a later test would find it.
+    await fs.rm(path.join(Global.Path.data, "git"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     await fs.rm(state.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
