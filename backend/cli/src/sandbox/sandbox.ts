@@ -1554,6 +1554,8 @@ exec "$@"`
       fs.writeFileSync(path.join(work, "check.cmd"), `@echo off\r\n${command.replaceAll("%", "%%")} || exit /b 1\r\n`)
       return ["/d", "/c", "check.cmd"]
     }
+    // By its path: Git has another program with the name `find`.
+    const filter = windows ? `"${path.join(path.dirname(shell), "find.exe")}"` : "grep"
     const read = (file: string) => `${windows ? "type" : "cat"} "${file}"`
     const put = (file: string) => (windows ? `echo x> "${file}"` : `printf x > "${file}"`)
     const move = (from: string, to: string) => `${windows ? "move /y" : "mv -f"} "${from}" "${to}"`
@@ -1700,7 +1702,7 @@ exec "$@"`
           })
           try {
             const get = (url: string, flags = "") =>
-              under(`curl -m 5 -sS -f ${flags} ${url} | ${windows ? "find" : "grep"} "sandbox probe"`, {
+              under(`curl -m 5 -sS -f ${flags} ${url} | ${filter} "sandbox probe"`, {
                 egress: proxy.route,
               })
             const listed = await get(`http://listed.test:${server.port}/`)

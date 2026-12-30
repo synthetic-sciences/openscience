@@ -35,6 +35,8 @@ jobs:
           file=$(find . -path '*x64*' -name wxc-exec.exe | head -1)
           echo "OPENSCIENCE_WXC_EXEC_PATH=$(cygpath -w "$PWD/$file")" >> "$GITHUB_ENV"
       - run: bun -e 'console.log(process.arch, Bun.version, process.env.OPENSCIENCE_WXC_EXEC_PATH)' && bun install --frozen-lockfile
+      - run: bun script/bash-probe.ts
+        working-directory: backend/cli
       - name: Windows sandbox tests
         working-directory: backend/cli
         run: bun test test/shell test/process/source-runtime-args.test.ts test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/process/host-programs.test.ts
