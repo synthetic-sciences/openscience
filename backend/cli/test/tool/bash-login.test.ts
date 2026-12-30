@@ -49,6 +49,7 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
     await using tmp = await tmpdir({ git: true })
     await using tools = await tmpdir()
     await fs.writeFile(path.join(tools.path, "gh"), "#!/bin/sh\necho fixture-github-login\n", { mode: 0o755 })
+    await fs.writeFile(path.join(tools.path, "hf"), "#!/bin/sh\necho fixture-hf\n", { mode: 0o755 })
     process.env.HF_TOKEN_PATH = path.join(tools.path, "hf-token")
     await fs.writeFile(process.env.HF_TOKEN_PATH, "hf_fixture_login")
     await fs.mkdir(path.join(tmp.path, "bin"))
@@ -126,7 +127,7 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
 
   test("of SSH does not go to hf", () =>
     project(async ({ run }) => {
-      expect(await run(`hf version; ${SHOW}`)).toContain("github- hf-set ssh-\n")
+      expect(await run(`hf version; ${SHOW}`)).toContain("fixture-hf\ngithub- hf-set ssh-\n")
     }))
 
   test("does not reach a hook of the project, but the hooks in .git still run", () =>
