@@ -8,7 +8,15 @@ OpenScience is an AI agent that runs locally on your machine. The agent can run 
 
 The permission system decides whether the agent may take an action. A permission prompt is not an isolation boundary by itself. New local installs default to **Approve for me**: the project is trusted and the execution sandbox is on. Routine work stays low-friction while commands are confined by the native sandbox when it is available.
 
-Use **Research tools → Action approval** beneath the composer to switch to **Ask for approval** (keep containment and revoke project trust) or deliberately select **Full access** (trust the project and disable containment). In either contained mode, OpenScience wraps terminal and shell commands, Python/R kernels, and local compute jobs in macOS Seatbelt or Linux bubblewrap, confines reads and writes to the session workspace and explicitly granted paths, and denies network egress. Run `openscience sandbox test`; if it does not report **Containment verified**, do not rely on that backend. Windows has no sandbox backend, and the boundary is not a full VM. Use a container or VM for hostile code.
+Use **Research tools → Action approval** beneath the composer to switch to **Ask for approval** (keep containment and revoke project trust) or deliberately select **Full access** (trust the project and disable containment). In either contained mode, OpenScience wraps terminal and shell commands, Python/R kernels, and local compute jobs in macOS Seatbelt, Linux bubblewrap or Windows MXC, confines reads and writes to the session workspace and explicitly granted paths, and denies network egress. Run `openscience sandbox test`; if it does not report **Containment verified**, do not rely on that backend. The boundary is not a full VM. Use a container or VM for hostile code.
+
+#### Windows
+
+The sandbox needs Windows 11 version 24H2 or later with current updates, and a Git Bash that works in it (`openscience sandbox setup`). On an older Windows it is not available, and commands do not run unless you allow them without it. It has these known limits:
+
+- A sandboxed command can look up host names, also when its network is closed or limited to listed hosts. Small amounts of data can leave in such names.
+- When the Windows service `WebClient` runs, a command can make it send a request to a server. The service is stopped by default, and a command cannot start it.
+- A file with a second name (hard link) that was made before the command ran can be read under that name, also when the first name is hidden. A command cannot make such a name.
 
 ### Server mode
 
@@ -28,7 +36,7 @@ Requests to model providers, scientific data sources, MCP servers, and other con
 | --------------------------- | -------------------------------------------------------------------- |
 | Server access when opted in | If you enable server mode, API access is expected behavior.          |
 | Granted-root contents       | A command may read files inside roots explicitly granted to it.      |
-| Windows sandboxing          | Windows has no execution-sandbox backend yet.                        |
+| Windows sandbox limits      | The known limits are listed under **Windows** above.                 |
 | LLM provider data handling  | Data you send to a provider is governed by that provider's policies. |
 | MCP server behavior         | External MCP servers you configure are outside the trust boundary.   |
 | Malicious config files      | You control your own config; editing it is not an attack.            |

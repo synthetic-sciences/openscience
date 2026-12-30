@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- On Windows 11 (version 24H2 or later, with current updates), the agent's commands, notebooks, searches, local compute jobs and local connectors now run in a sandbox, as on macOS and Linux. They reach only the project and the folders you allow, and have no network until you approve it. The options `--sandbox-*` and `--deny` of `openscience run` and **Only listed hosts** work there too. Commands need a Git Bash that works in the sandbox, and Git for Windows before 2.98 does not: run `openscience sandbox setup` once, or choose **Set up** in **Customize → Sandbox**. SECURITY.md lists the known limits.
+
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
@@ -28,7 +30,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Security: the bundled skills no longer give `pip`, `conda` or `npm` commands that install packages by name, apart from a few deployment examples and pinned tool setups. Some of those names did not exist on PyPI, or belonged to someone else, so anyone could have registered one and had the agent install it. The skills and the agent's own instructions now tell it to confirm a package's official name first.
 
 - The agent can find and read everything said in a project's past sessions. `recall` now also searches the steps on the way to an answer, can search inside one session, and opens a session at any message. Long results say how much is left and how to continue, so an early finding in a long task is no longer lost.
-- `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.
+- `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox. A session that ran with them continues only through `openscience run --session` with the options again.
 
 - Commands can reach a list of hosts and nothing else. `openscience run --sandbox-allow-host pypi.org` sets the list for one run, also with `--auto-approve`. For all sessions, choose **Only listed hosts** in Settings → Sandbox: commands then reach the hosts on the Network page without an approval card, and other hosts still ask. All service groups on that page are on until you switch them off. This computer, the local network and cloud metadata addresses stay closed. The default does not change: commands have no network until you approve it.
 

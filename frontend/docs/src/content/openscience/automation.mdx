@@ -119,7 +119,7 @@ openscience run --auto-approve \
 
 The list applies to commands, notebooks, local compute jobs and delegated workers. No approval card appears, no approval can open another host, and commands do not get this computer's GitHub, Hugging Face or SSH logins. A host that is blocked in **Settings → Network** stays closed. This computer, the local network and cloud metadata addresses always stay closed. The agent's own web tools, SSH jobs and Modal jobs do not use this list.
 
-The run does not start when an entry is an IP address, a URL, a local name or `*` alone, when the sandbox is off or not available, when an administrator sets the network of commands to `deny`, on Windows, or with `--attach`. Like the paths, the hosts are not saved: give the options again to continue the session.
+The run does not start when an entry is an IP address, a URL, a local name or `*` alone, when the sandbox is off or not available, when an administrator sets the network of commands to `deny`, or with `--attach`. On Windows, commands can still look up the names of other hosts, and small amounts of data can leave in such names. Like the paths, the hosts are not saved: give the options again to continue the session.
 
 To use one list for all your sessions, see [Network commands and publishing](/openscience/permissions#network-commands-and-publishing). Know these limits for both:
 
