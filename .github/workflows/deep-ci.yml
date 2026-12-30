@@ -154,6 +154,7 @@ jobs:
               test/tool/apply_patch.test.ts
               test/tool/apply_patch-receipts.test.ts
               test/lsp/status.test.ts
+              ./test/format
               test/science/kernel/environment-launch.test.ts
               test/sandbox
               test/tool/git-protection.test.ts
