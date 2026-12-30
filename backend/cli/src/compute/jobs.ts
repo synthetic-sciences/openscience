@@ -4583,12 +4583,14 @@ export namespace ComputeJobs {
           if (job.target.kind === "modal") continue
           if (terminal.has(job.status)) {
             // Revocation deliberately kills the child before publishing the
-            // cancelled state. The owner finalizer can observe that SIGKILL
-            // first and transiently record a null-exit failure. If this exact
+            // cancelled state. The owner finalizer can observe that signal
+            // first and transiently record a failure: without an exit code, or
+            // with 128 + the signal when the sandbox reports it. If this exact
             // process was identity-owned when revocation began, preserve the
             // intended cancellation outcome instead of exposing a race-shaped
             // failure to the user.
-            if (job.status === "failed" && job.exit_code === null && activeBeforeRevocation.has(keyOf(root, job.id))) {
+            const signalled = job.exit_code === null || job.exit_code === 143 || job.exit_code === 137
+            if (job.status === "failed" && signalled && activeBeforeRevocation.has(keyOf(root, job.id))) {
               const lifecycle = ComputeLifecycle.State.parse({
                 ...(job.lifecycle ?? ComputeLifecycle.from(job.status)),
                 execution: "cancelled",
