@@ -218,7 +218,8 @@ test("a length that is not a number, and a hidden second Host, never leave", asy
 })
 
 test("a body that arrives in pieces during a slow check makes one connection", async () => {
-  const host = origin(hello)
+  // The body can come after the head, so the server answers when it has both.
+  const host = origin((sock) => void until(() => sock.data.text.endsWith("ghi")).then(() => hello(sock)))
   const slow = listed(["host.example"])
   const socket = proxy(async (name, port) => {
     await Bun.sleep(60)
