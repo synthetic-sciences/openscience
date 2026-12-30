@@ -160,9 +160,12 @@ test("the next address is used when the first does not answer", async () => {
 })
 
 test("a host that no address reaches gives a 502", async () => {
-  const host = origin()
-  const socket = proxy(listed(["host.example"], ["127.0.0.2"]))
-  const answer = await talk({ unix: socket }, [connect(`host.example:${host.port}`)])
+  // A port that nothing listens on any more. macOS gives no answer at all for 127.0.0.2.
+  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } })
+  const port = server.port
+  server.stop(true)
+  const socket = proxy(listed(["host.example"]))
+  const answer = await talk({ unix: socket }, [connect(`host.example:${port}`)])
   expect(answer).toStartWith("HTTP/1.1 502 Bad Gateway")
   expect(answer).toContain("host.example")
 })

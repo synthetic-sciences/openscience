@@ -422,8 +422,10 @@ describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts",
     const full = (plan: Sandbox.Plan) =>
       plan.backend === "seatbelt" ? text(plan).includes("(allow network*)") : !text(plan).includes("--unshare-net")
     expect([full(open), full(listed), full(none)]).toEqual([true, false, false])
-    expect(text(listed)).toContain("HTTPS_PROXY=")
-    expect(text(none)).not.toContain("HTTPS_PROXY=")
+    // macOS keeps the proxy's address, which has a secret, in a private file.
+    const proxy = open.backend === "seatbelt" ? "/proxy-environment" : "HTTPS_PROXY="
+    expect(text(listed)).toContain(proxy)
+    expect(text(none)).not.toContain(proxy)
   })
 
   test("the proxy asks for the hosts of the run", async () => {
