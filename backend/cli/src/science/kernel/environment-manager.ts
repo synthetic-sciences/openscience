@@ -14,6 +14,7 @@ import { constants } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { download } from "./download"
 import type { KernelStartOptions } from "./types"
 import { trial } from "@/sandbox/trial"
@@ -98,7 +99,7 @@ const IntegrityReceipt = z
     spec: z.string().regex(/^[a-f0-9]{64}$/),
     manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/),
     conda_lock_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-    verified_at: z.string().datetime(),
+    verified_at: datetime(),
   })
   .strict()
 const explicitLock = (platform: CoreScienceCondaPlatform) =>

@@ -1,4 +1,5 @@
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { OpenScience } from "@/openscience"
 import { managedApiBase } from "@/endpoints"
 import { Storage } from "@/storage/storage"
@@ -12,7 +13,7 @@ export namespace TaskReceipts {
       .string()
       .max(20)
       .regex(/^[0-9]+$/),
-    settled_at: z.string().datetime({ offset: true }),
+    settled_at: datetime({ offset: true }),
     provider: z.string(),
     model: z.string(),
   })
@@ -24,7 +25,7 @@ export namespace TaskReceipts {
   })
   const Remote = z.object({
     schema_version: z.literal(1),
-    checked_at: z.string().datetime({ offset: true }),
+    checked_at: datetime({ offset: true }),
     calls: Call.array(),
     receipts: Receipt.array(),
   })
@@ -37,7 +38,7 @@ export namespace TaskReceipts {
     reason: z
       .enum(["signed_out", "unsupported", "unauthorized", "server_unavailable", "invalid_report", "account_changed"])
       .optional(),
-    checkedAt: z.string().datetime({ offset: true }).optional(),
+    checkedAt: datetime({ offset: true }).optional(),
     chargedMicrousd: z
       .string()
       .regex(/^[0-9]+$/)

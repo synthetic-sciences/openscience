@@ -422,7 +422,9 @@ export namespace SessionProcessor {
 
   /** Raised when a model stream ends without the provider's final event. */
   export class StreamIncompleteError extends Error {
-    constructor() {
+    /** @param withheld why the tools the reply asked for did not run: its end
+     * was not confirmed, or the provider reported an error. */
+    constructor(readonly withheld?: "unconfirmed" | "error") {
       super("The model's reply ended before the provider finished it")
       this.name = "StreamIncompleteError"
     }
@@ -450,7 +452,11 @@ export namespace SessionProcessor {
     if (!(error instanceof StreamIncompleteError)) return
     return new MessageV2.APIError({
       message:
-        "The model's reply ended before the provider finished it (the connection was probably lost). Partial output and completed tool results are kept; resubmitting starts a new request.",
+        error.withheld === "error"
+          ? "The provider ended the model's reply with an error, so the tool it asked for did not run. Resubmitting starts a new request."
+          : error.withheld
+            ? "The model asked for a tool, but the provider did not confirm that the reply was complete, so the tool did not run. The connection was probably lost; resubmitting starts a new request. If this provider never sends a finish reason, set `requireStreamCompletion` to `false` in its options."
+            : "The model's reply ended before the provider finished it (the connection was probably lost). Partial output and completed tool results are kept; resubmitting starts a new request.",
       isRetryable: false,
       metadata: {
         code: "provider_stream_incomplete",
@@ -601,12 +607,9 @@ export namespace SessionProcessor {
     const names = new Map<string, string>()
     const applying = new Set<string>()
     const settled = new Set<string>()
-    // Resolved when the consumer records a call's streamed placeholder. The
-    // provider SDK schedules execute() the moment it parses a call, often
-    // before the consumer has reached that call's tool-input-start event; the
-    // placeholder's id is what orders the part among the step's thoughts, so
-    // a fresh id minted here would sort a fast call ahead of the reasoning
-    // that produced it, and the next request would replay them out of order.
+    // The SDK can schedule execute() before the consumer records the streamed
+    // placeholder. Reuse its ID so a fast call stays after the reasoning
+    // that produced it when the next request replays the transcript.
     const arrivals = new Map<string, { promise: Promise<void>; resolve: () => void }>()
     function arrival(callID: string) {
       const existing = arrivals.get(callID)
@@ -697,6 +700,10 @@ export namespace SessionProcessor {
     const coordinator = {
       part(callID: string) {
         return toolcalls[callID]
+      },
+      /** A recorded call that no execution has picked up. */
+      unstarted() {
+        return Object.values(toolcalls).some((part) => part.state.status === "pending")
       },
       claim(callID: string, name: string) {
         const canonical = InvalidCall.tool(name)
@@ -824,6 +831,7 @@ export namespace SessionProcessor {
             type: "tool",
             callID,
             tool: canonical,
+            metadata: previous?.metadata,
             state: {
               status: "running",
               input: args as Record<string, unknown>,
@@ -1001,14 +1009,17 @@ export namespace SessionProcessor {
         return toolOutcomes.part(toolCallID)
       },
       /**
-       * Ask before the same call runs a third time. The provider SDK starts
-       * execute() as soon as it parses the call, ahead of this processor's
-       * stream position, so a guard evaluated from the stream saw the tool
-       * already running; only the execution envelope can still stop it.
+       * Ask before the same call runs a third time. The SDK can call execute()
+       * before the processor consumes the call event. The execution envelope
+       * can prevent the action regardless of stream ordering.
        */
-      async guardRepeat(toolName: string, args: unknown, ask: Tool.Context["ask"]) {
+      async guardRepeat(toolCallID: string, toolName: string, args: unknown, ask: Tool.Context["ask"]) {
         if (toolName === "invalid") return
-        if (!isDoomLoop(await turnPartsNow(), toolName, args)) return
+        // Tools start at the provider finish, when the step's later calls are
+        // already recorded. Judge this call by the ones before it only.
+        const parts = await turnPartsNow()
+        const position = parts.findLastIndex((part) => part.type === "tool" && part.callID === toolCallID)
+        if (!isDoomLoop(position < 0 ? parts : parts.slice(0, position + 1), toolName, args)) return
         await ask({
           permission: "doom_loop",
           patterns: [toolName],
@@ -1116,7 +1127,8 @@ export namespace SessionProcessor {
             const provider = await Provider.getProvider(input.model.providerID)
             // Ace-managed streams always end with a finish reason and usage;
             // other providers opt in (some local OpenAI-compatible servers
-            // end complete replies without either).
+            // end complete replies without either). Unset, only a reply with
+            // tool calls needs a finish reason; false waives that too.
             const requireCompletion =
               requiresWalletBalance(credentialSource) || provider?.options?.["requireStreamCompletion"] === true
             const deadline = Provider.resolveOutputIdleTimeout(provider.options.outputIdleTimeout)
@@ -1152,6 +1164,7 @@ export namespace SessionProcessor {
                 ...request,
                 route: traceRoute,
                 trace: { messageID: input.assistantMessage.id, attempt: attempt + 1 },
+                allowUnknownFinish: !requireCompletion && provider?.options?.["requireStreamCompletion"] === false,
                 onResponse: () => progress("waiting_first_token"),
                 onModelResolved: (model) => {
                   resolved.model = model
@@ -1265,26 +1278,40 @@ export namespace SessionProcessor {
                   toolOutcomes.claim(value.toolCallId, value.toolName)
                   const match = toolOutcomes.part(value.toolCallId)
                   if (match && !toolOutcomes.closed(value.toolCallId)) {
-                    const part = await Session.updatePart({
-                      ...match,
-                      tool: value.toolName,
-                      state: {
-                        status: "running",
-                        input: value.input,
-                        ...(match.state.status === "pending" && match.state.raw ? { raw: match.state.raw } : {}),
-                        time: {
-                          start: Date.now(),
+                    const metadata = value.providerExecuted
+                      ? { ...value.providerMetadata, providerExecuted: true }
+                      : value.providerMetadata
+                    if (
+                      match.state.status === "pending" &&
+                      request.tools[value.toolName]?.execute &&
+                      !value.providerExecuted &&
+                      !value.invalid
+                    ) {
+                      // The SDK may still reject execution at the provider finish.
+                      // The execution envelope owns the transition to running.
+                      const part: MessageV2.ToolPart = {
+                        ...match,
+                        tool: value.toolName,
+                        metadata,
+                        state: { ...match.state, input: value.input },
+                      }
+                      await toolOutcomes.pending(part, () => Session.updatePart(part))
+                    } else {
+                      const part = await Session.updatePart({
+                        ...match,
+                        tool: value.toolName,
+                        state: {
+                          status: "running",
+                          input: value.input,
+                          ...(match.state.raw ? { raw: match.state.raw } : {}),
+                          time: { start: match.state.status === "running" ? match.state.time.start : Date.now() },
                         },
-                      },
-                      metadata: value.providerExecuted
-                        ? { ...value.providerMetadata, providerExecuted: true }
-                        : value.providerMetadata,
-                    })
-                    // Some providers omit the terminal tool-result event even
-                    // though the execute promise has already settled. The
-                    // execute wrapper records that authoritative outcome, so
-                    // reconcile it as soon as the call part exists.
-                    await toolOutcomes.running(part as MessageV2.ToolPart)
+                        metadata,
+                      })
+                      // Some providers omit the terminal tool-result event.
+                      // Apply an outcome that settled before this part existed.
+                      await toolOutcomes.running(part as MessageV2.ToolPart)
+                    }
                   }
 
                   // The repeated-call guard for executing tools lives in the
@@ -1465,6 +1492,10 @@ export namespace SessionProcessor {
                     overflow = true
                     input.assistantMessage.finish = "compact"
                   }
+                  // The SDK runs no local call without a confirmed finish. Say so
+                  // instead of ending the turn as if the model had answered.
+                  if ((value.finishReason === "other" || value.finishReason === "error") && toolOutcomes.unstarted())
+                    throw new StreamIncompleteError(value.finishReason === "error" ? "error" : "unconfirmed")
                   break
 
                 case "text-start":

@@ -22,10 +22,8 @@ Check EVERY result against objective/expected_output. Normal exit is not verifie
 exports[`with both lists empty the task tool schema and description are unchanged 2`] = `
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
   "properties": {
     "allocation": {
-      "additionalProperties": false,
       "description": "Allocation from the approved shared pool; cannot raise its total",
       "properties": {
         "tokens": {

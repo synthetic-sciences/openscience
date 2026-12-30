@@ -94,7 +94,7 @@ test("long write/read history stays exact, and copying its legacy preview cannot
     context.messages.push(record(context, "read", { filePath: source }, read))
 
     const model = await Provider.getModel("openai", "gpt-5.4")
-    const rendered = JSON.stringify(MessageV2.toModelMessages(context.messages, model))
+    const rendered = JSON.stringify(await MessageV2.toModelMessages(context.messages, model))
     expect(rendered).toContain(JSON.stringify(content).slice(1, -1))
     expect(rendered).not.toContain("…[+")
     expect(context.messages[0].parts[0]).toMatchObject({ state: { input: args } })

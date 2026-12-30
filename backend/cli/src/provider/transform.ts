@@ -131,7 +131,7 @@ export namespace ProviderTransform {
               }
             }
             return part
-          })
+          }) as typeof msg.content
         }
         return msg
       })
@@ -166,7 +166,7 @@ export namespace ProviderTransform {
               }
             }
             return part
-          })
+          }) as typeof msg.content
         }
 
         result.push(msg)
@@ -258,7 +258,12 @@ export namespace ProviderTransform {
 
       if (shouldUseContentOptions) {
         const lastContent = msg.content[msg.content.length - 1]
-        if (lastContent && typeof lastContent === "object") {
+        if (
+          lastContent &&
+          typeof lastContent === "object" &&
+          lastContent.type !== "tool-approval-request" &&
+          lastContent.type !== "tool-approval-response"
+        ) {
           lastContent.providerOptions = mergeDeep(lastContent.providerOptions ?? {}, providerOptions)
           continue
         }
@@ -481,7 +486,9 @@ export namespace ProviderTransform {
         return {
           ...msg,
           providerOptions: remap(msg.providerOptions),
-          content: msg.content.map((part) => ({ ...part, providerOptions: remap(part.providerOptions) })),
+          content: msg.content.map((part) =>
+            "providerOptions" in part ? { ...part, providerOptions: remap(part.providerOptions) } : part,
+          ),
         } as typeof msg
       })
     }
@@ -800,11 +807,10 @@ export namespace ProviderTransform {
         // Verified against platform.claude.com/docs/build-with-claude/effort
         // (July 2026): Opus 4.7/4.8, Sonnet 5, Mythos 5 (and the 5+
         // generation) all support the full low→max ladder INCLUDING xhigh. The AI
-        // SDK maps our top-level `effort` → `output_config: { effort }`; the pinned
-        // patch (tooling/patches/@ai-sdk%2Fanthropic@2.0.57.patch) widens its enum
-        // to include xhigh/max. Detection is by canonical id — note Mythos is NOT
-        // opus/sonnet/haiku, so it must be matched explicitly or it falls
-        // through to the classic path below and 400 (manual thinking rejected).
+        // SDK maps our top-level `effort` → `output_config: { effort }`.
+        // Detection is by canonical id — note Mythos is NOT opus/sonnet/haiku,
+        // so it must be matched explicitly or it falls through to the classic
+        // path below and 400 (manual thinking rejected).
         if (usesEffort) {
           return {
             low: { thinking: { type: "adaptive" }, effort: "low" },

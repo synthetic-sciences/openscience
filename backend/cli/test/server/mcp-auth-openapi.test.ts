@@ -39,7 +39,7 @@ function assertContract(spec: Spec) {
   }
 
   expect(spec.components?.schemas?.MCPAuthStart).toEqual({
-    anyOf: [
+    oneOf: [
       {
         type: "object",
         properties: {
@@ -61,7 +61,7 @@ function assertContract(spec: Spec) {
   })
 
   expect(spec.components?.schemas?.MCPAuthPending).toEqual({
-    anyOf: [
+    oneOf: [
       {
         type: "object",
         properties: {

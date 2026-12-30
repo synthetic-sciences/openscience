@@ -1,6 +1,7 @@
 import {
   APICallError,
   type LanguageModelV2,
+  type LanguageModelV3ProviderTool,
   type LanguageModelV2CallWarning,
   type LanguageModelV2Content,
   type LanguageModelV2FinishReason,
@@ -160,10 +161,14 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV2 {
     seed,
     prompt,
     providerOptions,
-    tools,
+    tools: offered,
     toolChoice,
     responseFormat,
   }: Parameters<LanguageModelV2["doGenerate"]>[0]) {
+    // The SDK adapts V2 responses but forwards V3 provider tools unchanged.
+    const tools = offered?.map((tool: NonNullable<typeof offered>[number] | LanguageModelV3ProviderTool) =>
+      tool.type === "provider" ? { ...tool, type: "provider-defined" as const } : tool,
+    )
     const warnings: LanguageModelV2CallWarning[] = []
     const modelConfig = getResponsesModelConfig(this.modelId)
 
