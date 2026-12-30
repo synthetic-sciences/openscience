@@ -56,6 +56,8 @@ export namespace HarnessState {
     /** The acceptance contract was read from the first request, as above. */
     acceptanceSeeded?: boolean
     acceptanceFailing: boolean
+    /** The turn in which the person denied a check: it is not asked for again. */
+    acceptanceDenied?: string
     /** Times the unattended-run continuation has answered a final question. */
     unattendedRounds: number
     budgetNudged: boolean

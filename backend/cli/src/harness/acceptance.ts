@@ -309,7 +309,12 @@ export namespace Acceptance {
     ]
   }
 
-  export type Failure = { what: string; detail: string }
+  export type Failure = {
+    what: string
+    detail: string
+    /** The person denied the check, so it says nothing about the work. */
+    denied?: boolean
+  }
 
   /** Run one command in its directory with a bounded wait; the tail of its
    * combined output is what the model reads. */
@@ -461,11 +466,16 @@ export namespace Acceptance {
     if (!exists) return { what: `\`${entry.command}\``, detail: `its directory ${cwd} does not exist` }
     const outcome = await execute(entry.command, cwd, timeoutMs).catch((error: unknown) => ({
       error: error instanceof Error ? error.message : String(error),
+      denied: error instanceof PermissionNext.RejectedError || error instanceof PermissionNext.RefusedError,
     }))
     if ("error" in outcome) {
       // Denied or refused: the check has not passed, and the reason is the
       // rule that stopped it, not the code under test.
-      return { what: `\`${entry.command}\` (in ${cwd})`, detail: `could not be run here: ${outcome.error}` }
+      return {
+        what: `\`${entry.command}\` (in ${cwd})`,
+        detail: `could not be run here: ${outcome.error}`,
+        denied: outcome.denied,
+      }
     }
     if (outcome.exit === 0 && !outcome.timedOut) return
     const tail = outcome.output.split("\n").slice(-25).join("\n").slice(-3000)
@@ -606,15 +616,17 @@ export const AcceptanceUnit: Plugin = async () => {
       if (!contract.commands.length && !contract.banned.length) return
       const root = Instance.directory
       const execute = await Acceptance.tooled(input.sessionID).catch(() => undefined)
-      const results = await Promise.all([
-        ...contract.commands.map((entry) =>
+      const results: (Acceptance.Failure | undefined)[] = await Promise.all([
+        ...(state.acceptanceDenied === input.turn ? [] : contract.commands).map((entry) =>
           execute
             ? Acceptance.run(entry, root, Acceptance.TIMEOUT_MS, execute)
             : { what: `\`${entry.command}\``, detail: "could not be run: the session has no shell to run it in" },
         ),
         ...contract.banned.map((entry) => Acceptance.grep(entry, root)),
       ])
-      const failures = results.filter((result): result is Acceptance.Failure => !!result)
+      // Deny is the person's answer, not a failure for the model to work on.
+      if (results.some((result) => result?.denied)) state.acceptanceDenied = input.turn
+      const failures = results.filter((result): result is Acceptance.Failure => !!result && !result.denied)
       state.acceptanceFailing = failures.length > 0
       // The deliverables unit may already be speaking about missing files;
       // its message stands, and the checks run again on the next finish.
