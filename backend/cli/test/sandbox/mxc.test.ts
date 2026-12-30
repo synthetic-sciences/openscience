@@ -24,6 +24,13 @@ describe("command line", () => {
     expect(Mxc.commandLine(argv)).toBe(line)
   })
 
+  test("a script of cmd.exe gets the quotes of cmd.exe", () => {
+    expect(Mxc.commandLine(["C:\\a b\\x.CMD", "a & b", "|", "^x!"])).toEndWith(
+      'cmd.exe /d /v:off /s /c ""C:\\a b\\x.CMD" "a & b" "|" "^x!""',
+    )
+    for (const value of ['a"b', "%PATH%", "a\nb"]) expect(() => Mxc.commandLine(["x.cmd", value])).toThrow("cmd.exe")
+  })
+
   test("refuses what Windows cannot take", () => {
     expect(() => Mxc.commandLine(["a\0b"])).toThrow("NUL")
     expect(() => Mxc.commandLine(["a.exe", "x".repeat(40_000)])).toThrow("too long")

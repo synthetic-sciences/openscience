@@ -28,7 +28,3 @@ jobs:
       - uses: ./.github/actions/windows-sandbox-tests
         with:
           wxc-exec: mxc/package/bin/x64/wxc-exec.exe
-      - if: always()
-        shell: bash
-        working-directory: backend/cli
-        run: bun script/cmd-probe.ts

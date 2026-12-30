@@ -100,16 +100,26 @@ export namespace Mxc {
     ).toSorted((a, b) => a.length - b.length)
   }
 
+  /** One argument, as most programs read it. */
+  function quoted(value: string) {
+    if (value !== "" && !/[\s"]/.test(value)) return value
+    // A backslash is special only before a quote, the closing one included.
+    return `"${value.replace(/(\\*)("|$)/g, (_, slashes: string, quote: string) => slashes + slashes + (quote ? '\\"' : ""))}"`
+  }
+
+  /** `cmd.exe` runs these files, and it reads quotes in another way. Inside
+   * quotes only these characters keep a meaning, and nothing takes it away. */
+  function batch(argv: string[]) {
+    if (argv.some((value) => /["%\r\n]/.test(value)))
+      throw new Error(`${argv[0]} is a script of cmd.exe, which cannot take an argument with ", % or a line break`)
+    const shell = win.join(system()[0]!, "System32", "cmd.exe")
+    return `${quoted(shell)} /d /v:off /s /c "${argv.map((value) => `"${value}"`).join(" ")}"`
+  }
+
   /** One Windows command line that a program splits back into `argv`. */
   export function commandLine(argv: string[]): string {
     if (argv.some((value) => value.includes("\0"))) throw new Error("A command cannot contain a NUL character")
-    const line = argv
-      .map((value) => {
-        if (value !== "" && !/[\s"]/.test(value)) return value
-        // A backslash is special only before a quote, the closing one included.
-        return `"${value.replace(/(\\*)("|$)/g, (_, slashes: string, quote: string) => slashes + slashes + (quote ? '\\"' : ""))}"`
-      })
-      .join(" ")
+    const line = (/\.(cmd|bat)$/i.test(argv[0] ?? "") ? [batch(argv)] : argv.map(quoted)).join(" ")
     if (line.length > COMMAND_LIMIT)
       throw new Error(
         `The command is too long for Windows: ${line.length} characters, and ${COMMAND_LIMIT} are possible`,

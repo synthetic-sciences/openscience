@@ -165,7 +165,7 @@ attempt("after write", () => fs.writeFileSync("after/new", "x"))`,
   test("a program is found by its name, also a .cmd file", async () => {
     const dir = await folder()
     const bin = path.join(dir, "bin")
-    await Bun.write(path.join(bin, "greet.cmd"), "@echo hello %~1\r\n")
+    await Bun.write(path.join(bin, "greet.cmd"), "@echo hello %1 %2\r\n")
     const output = async (file: string, args: string[]) => {
       const wrapped = Sandbox.wrapArgv({
         file,
@@ -187,7 +187,11 @@ attempt("after write", () => fs.writeFileSync("after/new", "x"))`,
       Sandbox.cleanup(wrapped)
       return { out: out.trim(), err, code }
     }
-    expect(await output("greet", ["two words"])).toEqual({ out: "hello two words", err: "", code: 0 })
+    expect(await output("greet", ["two words", "& echo planted"])).toEqual({
+      out: 'hello "two words" "& echo planted"',
+      err: "",
+      code: 0,
+    })
     expect((await output("git", ["--version"])).out).toStartWith("git version")
     const missing = await output("no-such-program", [])
     expect(missing.code).toBe(126)

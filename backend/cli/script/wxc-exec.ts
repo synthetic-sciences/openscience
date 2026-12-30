@@ -5,8 +5,8 @@ import path from "node:path"
 export const WXC_EXEC = {
   release: "https://github.com/synthetic-sciences/openscience/releases/download/wxc-exec-v1.3.0",
   files: {
-    "wxc-exec.exe": "PENDING",
-    "wxc-exec.LICENSE.md": "PENDING",
+    "wxc-exec.exe": "724dc225f16d78038538f50d1bd7447d528e2886fb612f610881468ea24a7625",
+    "wxc-exec.LICENSE.md": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
   },
 }
 
