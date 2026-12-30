@@ -223,6 +223,12 @@ export namespace SessionPrompt {
             resolve(input: MessageV2.WithParts): void
             reject(): void
           }[]
+          /** The newest user message the loop has read. */
+          read?: string
+          /** The newest message that was sent for an answer from this loop. */
+          asked?: string
+          /** Messages that are being saved for this loop. */
+          joining?: Promise<unknown>
         }
       > = {}
       return data
@@ -303,12 +309,17 @@ export namespace SessionPrompt {
    * picking up on its own. Older ones wait for the person to come back. */
   const RESUME_WINDOW_MS = 12 * 60 * 60_000
 
-  /** Whether a session's newest message is an assistant message that never
-   * finished: the process that owned its loop is gone. */
+  /** The newest assistant message, when it never finished: the process that
+   * owned its loop is gone. User messages that waited for it may follow it. */
+  function unfinished(messages: MessageV2.WithParts[]) {
+    const last = messages.findLast((message) => message.info.role === "assistant")?.info
+    if (last?.role !== "assistant" || last.time.completed || last.error) return
+    return last
+  }
+
+  /** Whether the previous process left this session mid-turn. */
   export function interrupted(messages: MessageV2.WithParts[]) {
-    const last = messages.at(-1)
-    if (!last || last.info.role !== "assistant") return false
-    return !last.info.time.completed && !last.info.error
+    return !!unfinished(messages)
   }
 
   /**
@@ -330,15 +341,20 @@ export namespace SessionPrompt {
       // it.
       if (session.runPaths) continue
       const messages = await Session.messages({ sessionID: session.id }).catch(() => [])
-      if (!interrupted(messages)) continue
-      const last = messages.at(-1)!
-      if (session.parentID) {
+      const last = unfinished(messages)
+      if (!last) {
+        // The newest message may still wait for its answer. Only a run that its
+        // process left behind starts it: after Stop or a failure it stays.
+        if (messages.at(-1)?.info.role !== "user") continue
+        if (!(await RuntimeEvents.abandoned(session.id).catch(() => false))) continue
+      }
+      if (last && session.parentID) {
         await Session.updateMessage({
-          ...(last.info as MessageV2.Assistant),
+          ...last,
           error: new MessageV2.AbortedError({
             message: "The server restarted while this worker was running.",
           }).toObject(),
-          time: { ...last.info.time, completed: now },
+          time: { ...last.time, completed: now },
         })
         continue
       }
@@ -459,8 +475,28 @@ export namespace SessionPrompt {
       return message
     }
 
-    return loop(input.sessionID)
+    return own(input.sessionID, message.info.id)
   })
+
+  /** Save a message for the turn that runs, which answers it before it ends.
+   * The caller does not wait for that answer. */
+  export async function join(input: PromptInput) {
+    const active = state()[input.sessionID]
+    const saved = prompt({ ...input, noReply: true })
+    if (!active) return saved
+    // Nothing is awaited before this: the turn ends only when no message is on
+    // its way to it.
+    const joining = Promise.allSettled([
+      active.joining,
+      saved.then((message) => {
+        active.asked = message.info.id
+      }),
+    ]).then(() => {
+      if (active.joining === joining) active.joining = undefined
+    })
+    active.joining = joining
+    return saved
+  }
 
   export async function resolvePromptParts(template: string): Promise<PromptInput["parts"]> {
     const parts: PromptInput["parts"] = [
@@ -1088,6 +1124,8 @@ export namespace SessionPrompt {
 
       if (!lastUser) throw new Error("No user message found in stream. This should never happen.")
       const user = lastUser
+      const active = state()[sessionID]
+      if (active?.abort.signal === abort) active.read = user.id
       const current = SessionLoopState.messageEpoch(user)
       if (current && current !== epoch) {
         epoch = current
@@ -1264,7 +1302,7 @@ export namespace SessionPrompt {
             finish,
           )
         }
-        if (finish.message) {
+        if (finish.message && !abort.aborted) {
           harnessInjections++
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
@@ -2234,54 +2272,74 @@ export namespace SessionPrompt {
         }
       }
     })()
-    if (item) {
-      const current = state()[sessionID]
-      const queued = current?.abort.signal === abort ? current.callbacks : []
-      for (const q of queued) {
-        q.resolve(item)
-      }
-      return item
-    }
+    if (item) return item
     throw new Error("Impossible")
   }
 
-  export const loop = fn(Identifier.schema("session"), async (sessionID) => {
+  export const loop = fn(Identifier.schema("session"), (sessionID) => own(sessionID))
+
+  /** Run the session's loop, or wait for the one that runs. `messageID` is the
+   * message the caller wants answered. */
+  async function own(sessionID: string, messageID?: string): Promise<MessageV2.WithParts> {
     assertPreparing(sessionID)
     const session = await Session.get(sessionID)
     Session.assertRunPaths(session)
     await hooks.value?.beforeLoopAdmission?.({ sessionID })
-    const abort = await AuthoritySignal.exclusive(async () => {
+    const admitted = await AuthoritySignal.exclusive(async () => {
       assertPreparing(sessionID)
       const release = UpdateQuiescence.enter()
       try {
-        return start(sessionID)
+        const abort = start(sessionID)
+        if (abort) return { abort }
+        // Join the queue before anything is awaited: the running turn may be
+        // about to end, and it answers only the callers that it can see.
+        const answered = Promise.withResolvers<MessageV2.WithParts>()
+        const active = state()[sessionID]
+        active.callbacks.push({ resolve: answered.resolve, reject: answered.reject })
+        if (messageID) active.asked = messageID
+        return { answered: answered.promise }
       } finally {
         release()
       }
     })
-    if (!abort) {
-      return new Promise<MessageV2.WithParts>((resolve, reject) => {
-        const callbacks = state()[sessionID].callbacks
-        callbacks.push({ resolve, reject })
-      })
-    }
+    if (!admitted.abort) return admitted.answered
+    const abort = admitted.abort
 
     using _ = defer(() => cancel(sessionID, abort, completed))
 
-    await using lease = await FileLease.acquire(loopLeasePath(session.projectID, sessionID), LOOP_LEASE_TIMEOUT, abort)
-    return await lease.during(async () => {
-      abort.throwIfAborted()
-      try {
-        return await execute(sessionID, session, abort)
-      } finally {
-        // Streaming deltas are intentionally coalesced in-process. Do not
-        // publish the cross-process handoff until the final transcript is on
-        // disk, or the next owner can observe a finished assistant without its
-        // final text/reasoning parts.
-        await Session.flushPendingParts(sessionID)
-      }
-    })
-  })
+    const run = async () => {
+      await using lease = await FileLease.acquire(
+        loopLeasePath(session.projectID, sessionID),
+        LOOP_LEASE_TIMEOUT,
+        abort,
+      )
+      return await lease.during(async () => {
+        abort.throwIfAborted()
+        try {
+          return await execute(sessionID, session, abort)
+        } finally {
+          // Streaming deltas are intentionally coalesced in-process. Do not
+          // publish the cross-process handoff until the final transcript is on
+          // disk, or the next owner can observe a finished assistant without its
+          // final text/reasoning parts.
+          await Session.flushPendingParts(sessionID)
+        }
+      })
+    }
+    while (true) {
+      const item = await run()
+      const active = state()[sessionID]
+      while (active?.joining && !abort.aborted) await active.joining
+      // Nothing may be awaited from here to the return, which gives the session
+      // up: a message that arrives in between would be lost.
+      if (abort.aborted || !active) return item
+      // A message that came after the loop's last read gets its own answer, also
+      // when the turn before it failed.
+      if (active.asked && active.asked > (active.read ?? "")) continue
+      for (const waiting of active.callbacks.splice(0)) waiting.resolve(item)
+      return item
+    }
+  }
 
   /** A historical model can reference a provider that is no longer available
    * (e.g. its API key was removed) — validate before reusing it. */

@@ -7,6 +7,7 @@ import { HostPath } from "@/sandbox/host-path"
 import { Session } from "@/session"
 import { Agent } from "@/agent/agent"
 import { MessageV2 } from "@/session/message-v2"
+import { SessionPrompt } from "@/session/prompt"
 import { PermissionNext } from "@/permission/next"
 import { ProjectAccess } from "@/project/access"
 import { BashTool } from "@/tool/bash"
@@ -406,6 +407,8 @@ export namespace Acceptance {
     const agent = await Agent.get(newest?.info.role === "user" ? newest.info.agent : "research")
     if (!agent) throw new Error("The session's agent is not registered")
     const bash = await BashTool.init({ agent })
+    // Stop ends the check with the turn it belongs to.
+    const abort = SessionPrompt.activeController(sessionID) ?? new AbortController().signal
     const messages = await Array.fromAsync(MessageV2.stream(sessionID))
     return async (command, cwd, timeoutMs) => {
       const result = await bash.execute(
@@ -415,16 +418,19 @@ export namespace Acceptance {
           messageID: newest?.info.id ?? "",
           callID: `acceptance-${Date.now().toString(36)}`,
           agent: agent.name,
-          abort: new AbortController().signal,
+          abort,
           messages,
           metadata() {},
           async ask(req) {
-            await PermissionNext.ask({
-              ...req,
-              sessionID,
-              mode: (await ProjectAccess.status(Instance.project)).mode,
-              ruleset: PermissionNext.merge(agent.permission, session.permission ?? []),
-            })
+            await PermissionNext.ask(
+              {
+                ...req,
+                sessionID,
+                mode: (await ProjectAccess.status(Instance.project)).mode,
+                ruleset: PermissionNext.merge(agent.permission, session.permission ?? []),
+              },
+              abort,
+            )
           },
         },
       )

@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
+- Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.
 - Security: the bundled skills no longer give `pip`, `conda` or `npm` commands that install packages by name, apart from a few deployment examples and pinned tool setups. Some of those names did not exist on PyPI, or belonged to someone else, so anyone could have registered one and had the agent install it. The skills and the agent's own instructions now tell it to confirm a package's official name first.
