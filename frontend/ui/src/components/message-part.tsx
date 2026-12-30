@@ -2466,6 +2466,13 @@ export function PermissionPrompt(props: { request: PermissionRequest }) {
       response,
       patterns,
     })
+  // The card shortens a command and leaves the rest to the tool row above it.
+  // There is no such row here, so everything that is approved is shown.
+  const subject = () => {
+    const shell = props.request.metadata?.shell as { command?: unknown } | undefined
+    if (typeof shell?.command === "string" && shell.command.trim()) return shell.command
+    return [props.request.permission, ...props.request.patterns].join("\n")
+  }
   return (
     <div
       data-component="tool-part-wrapper"
@@ -2473,6 +2480,13 @@ export function PermissionPrompt(props: { request: PermissionRequest }) {
       data-session-id={props.request.sessionID}
       data-request-permission={props.request.permission}
     >
+      <div data-component="shell-output">
+        <div data-component="tool-output" data-scrollable>
+          <pre>
+            <code>{subject()}</code>
+          </pre>
+        </div>
+      </div>
       <PermissionActions respond={respond} metadata={props.request.metadata} />
     </div>
   )

@@ -433,6 +433,21 @@ describe("a permission request that no tool call owns", () => {
     })
     expect(replies).toMatchObject([{ sessionID, permissionID: "per_check", response: "once" }])
   })
+
+  test.each([
+    ["every line of a long command", { shell: { command: "echo ok\nrm -rf data" } }, "echo ok\nrm -rf data"],
+    ["the permission and its patterns when nothing describes it", {}, "bash\nsh check.sh"],
+  ])("shows %s", async (_, metadata, subject) => {
+    const host = mount(() => turn.SessionTurn({ sessionID, messageID: user.id, lastUserMessageID: user.id }), {
+      ...empty(),
+      session_status: { [sessionID]: { type: "busy" } },
+      message: { [sessionID]: [user, assistant(2_000)] },
+      part: { [user.id]: [], msg_0002: [] },
+      permission: { [sessionID]: [{ ...request, metadata }] },
+    })
+    await settle()
+    expect(host.querySelector(`${card} pre`)?.textContent).toBe(subject)
+  })
 })
 
 describe("reasoning rows", () => {
