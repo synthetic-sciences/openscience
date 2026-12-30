@@ -1,10 +1,11 @@
 # Builds wxc-exec.exe, which starts commands in the Windows sandbox, from
-# Microsoft's source without its telemetry component. It publishes nothing: a
-# tested program is put in a release of this repository by hand, and its hash in
-# backend/cli/script/wxc-exec.ts.
+# Microsoft's source without its telemetry component, and runs the live sandbox
+# tests with it. The workflows that build OpenScience call this one and take the
+# program from its artifact.
 name: Build wxc-exec
 
 on:
+  workflow_call:
   workflow_dispatch:
   pull_request:
     paths: [".github/workflows/mxc-build.yml"]
@@ -53,6 +54,7 @@ jobs:
           if-no-files-found: error
   test:
     needs: build
+    # MXC does not run on Windows Server.
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
@@ -63,6 +65,24 @@ jobs:
         with:
           name: wxc-exec
           path: wxc
-      - uses: ./.github/actions/windows-sandbox-tests
-        with:
-          wxc-exec: wxc/wxc-exec.exe
+      # OpenScience for Windows is x64, so this machine emulates it.
+      - name: Get Bun for x64
+        shell: bash
+        run: |
+          version=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' package.json)
+          mkdir -p "$RUNNER_TEMP/bun" && cd "$RUNNER_TEMP/bun"
+          curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v$version/bun-windows-x64-baseline.zip"
+          curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v$version/SHASUMS256.txt"
+          grep ' bun-windows-x64-baseline.zip$' SHASUMS256.txt | sha256sum -c
+          # This machine has no unzip.
+          /c/Windows/System32/tar.exe -xf bun-windows-x64-baseline.zip
+          cygpath -w "$PWD/bun-windows-x64-baseline" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        shell: bash
+        run: bun install --frozen-lockfile
+      - name: Run the tests
+        shell: bash
+        working-directory: backend/cli
+        env:
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
+        run: bun test --timeout 15000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell test/process/host-programs.test.ts test/process/source-runtime-args.test.ts
