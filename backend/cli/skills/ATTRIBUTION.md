@@ -373,4 +373,15 @@ upstream), **vendored** (unchanged apart from paths).
 | `data-engineering/markitdown` | — | vendored |
 
 
-273 of the bundled skills are covered above. `biology/pacsomatic` additionally carries its own MIT license from Beifang Niu, which K-Dense's collection preserves and this one keeps.
+## Health Vietnam — 1 skill
+
+- Repository: https://github.com/healthvietnam/healthvietnam.com
+- Copyright: Health Vietnam
+- License: CC-BY-4.0
+
+| Skill | Upstream path | Relationship |
+| --- | --- | --- |
+| `biology/lab-result-interpreter` | `skills/lab-result-interpreter` | derived |
+
+
+274 of the bundled skills are covered above. `biology/pacsomatic` additionally carries its own MIT license from Beifang Niu, which K-Dense's collection preserves and this one keeps.
