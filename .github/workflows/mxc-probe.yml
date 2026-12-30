@@ -1,0 +1,34 @@
+# Throwaway: answers questions for the Windows sandbox. Removed before the pull request.
+name: MXC probe
+on:
+  push:
+    branches: [feat/windows-sandbox]
+    paths: [".github/workflows/mxc-probe.yml", "backend/cli/script/mxc-probe.ts"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: "false"
+      - name: Get the MXC program
+        shell: bash
+        env:
+          INTEGRITY: sha512-E8JQKWf3D5E82lvrNF6UiCyR5NDjK7jXOokg7zZWWGmDhLTHZJ1K67Xr7XKgpfWimKEn82UJDPPHqca2WWzQ2Q==
+        run: |
+          mkdir -p "$RUNNER_TEMP/mxc" && cd "$RUNNER_TEMP/mxc"
+          curl -fsSL -o sdk.tgz https://registry.npmjs.org/@microsoft/mxc-sdk/-/mxc-sdk-1.3.0.tgz
+          test "sha512-$(openssl dgst -sha512 -binary sdk.tgz | base64 -w0)" = "$INTEGRITY"
+          tar -xzf sdk.tgz
+          find . -name wxc-exec.exe
+      - name: Ask the questions
+        shell: bash
+        run: |
+          file=$(find "$RUNNER_TEMP/mxc" -path '*x64*' -name wxc-exec.exe | head -1)
+          bun backend/cli/script/mxc-probe.ts "$(cygpath -w "$file")"
