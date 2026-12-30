@@ -18,5 +18,7 @@ test("the page says that all access is denied only when it is", () => {
   expect(networkSummary("deny", true)).toContain("All network access is denied")
   expect(networkSummary("allowlist", true)).not.toContain("denied")
   expect(networkSummary("allowlist", true)).toContain("Network page")
+  // The list of a new installation is not empty.
+  expect(networkSummary("allowlist", true)).toContain("All service groups there are on")
   expect(networkSummary("allowlist", false)).toBe("Network isolation is unavailable.")
 })
