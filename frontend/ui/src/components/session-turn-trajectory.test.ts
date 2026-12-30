@@ -97,6 +97,7 @@ type Callbacks = {
   resolveFileReceipts?: Parameters<typeof data.DataProvider>[0]["onResolveFileReceipts"]
   resendTurn?: Parameters<typeof data.DataProvider>[0]["onResendTurn"]
   navigateToSession?: Parameters<typeof data.DataProvider>[0]["onNavigateToSession"]
+  respondToPermission?: Parameters<typeof data.DataProvider>[0]["onPermissionRespond"]
 }
 const mount = (view: () => JSX.Element, store: Store, callbacks: Callbacks = {}) => {
   const host = document.createElement("div")
@@ -114,6 +115,7 @@ const mount = (view: () => JSX.Element, store: Store, callbacks: Callbacks = {})
           onResolveFileReceipts: callbacks.resolveFileReceipts,
           onResendTurn: callbacks.resendTurn,
           onNavigateToSession: callbacks.navigateToSession,
+          onPermissionRespond: callbacks.respondToPermission,
           get children() {
             return dialog.DialogProvider({
               get children() {
@@ -387,6 +389,64 @@ describe("file change counters", () => {
     toggle.click()
     expect(toggle.getAttribute("aria-expanded")).toBe("false")
     expect(files()).toBe(0)
+  })
+})
+
+describe("a permission request that no tool call owns", () => {
+  const waiting: UserMessage = { ...user, id: "msg_0003", time: { created: 3 } }
+  const request = {
+    id: "per_check",
+    sessionID,
+    permission: "bash",
+    patterns: ["sh check.sh"],
+    always: [],
+    metadata: { shell: { command: "sh check.sh" } },
+  }
+  const card = '[data-component="tool-part-wrapper"][data-permission="true"]'
+
+  test.each([
+    ["a finished answer", [user, assistant(2_000)], user.id],
+    ["a message that waits behind it", [user, assistant(2_000), waiting], waiting.id],
+  ] as const)("shows its card once, in the last turn, after %s", async (_, messages, last) => {
+    const replies: unknown[] = []
+    const store: Store = {
+      ...empty(),
+      session_status: { [sessionID]: { type: "busy" } },
+      message: { [sessionID]: [...messages] },
+      part: Object.fromEntries(messages.map((message) => [message.id, []])),
+      permission: { [sessionID]: [request] },
+    }
+    const host = mount(
+      () =>
+        messages
+          .filter((message) => message.role === "user")
+          .map((message) => turn.SessionTurn({ sessionID, messageID: message.id, lastUserMessageID: last })),
+      store,
+      { respondToPermission: (reply) => void replies.push(reply) },
+    )
+    await settle()
+    expect(host.querySelectorAll(card)).toHaveLength(1)
+    const shown = host.querySelector(card)!
+    expect(shown.textContent?.split("sh check.sh")).toHaveLength(2)
+    shown.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
+      if (/allow once/i.test(button.textContent ?? "")) button.click()
+    })
+    expect(replies).toMatchObject([{ sessionID, permissionID: "per_check", response: "once" }])
+  })
+
+  test.each([
+    ["every line of a long command", { shell: { command: "echo ok\nrm -rf data" } }, "echo ok\nrm -rf data"],
+    ["the permission and its patterns when nothing describes it", {}, "bash\nsh check.sh"],
+  ])("shows %s", async (_, metadata, subject) => {
+    const host = mount(() => turn.SessionTurn({ sessionID, messageID: user.id, lastUserMessageID: user.id }), {
+      ...empty(),
+      session_status: { [sessionID]: { type: "busy" } },
+      message: { [sessionID]: [user, assistant(2_000)] },
+      part: { [user.id]: [], msg_0002: [] },
+      permission: { [sessionID]: [{ ...request, metadata }] },
+    })
+    await settle()
+    expect(host.querySelector(`${card} pre`)?.textContent).toBe(subject)
   })
 })
 

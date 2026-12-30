@@ -223,6 +223,12 @@ export namespace SessionPrompt {
             resolve(input: MessageV2.WithParts): void
             reject(): void
           }[]
+          /** The newest user message the loop has read. */
+          read?: string
+          /** The newest message that was sent for an answer from this loop. */
+          asked?: string
+          /** Messages that are being saved for this loop. */
+          joining?: Promise<unknown>
           /** Messages from other agents that the loop has not read yet. */
           told?: Promise<unknown>
           /** A tool of the current step waits for such a message. */
@@ -309,12 +315,33 @@ export namespace SessionPrompt {
    * picking up on its own. Older ones wait for the person to come back. */
   const RESUME_WINDOW_MS = 12 * 60 * 60_000
 
-  /** Whether a session's newest message is an assistant message that never
-   * finished: the process that owned its loop is gone. */
+  /** The newest assistant message, when it never finished: the process that
+   * owned its loop is gone. User messages that waited for it may follow it. */
+  function unfinished(messages: MessageV2.WithParts[]) {
+    const last = messages.findLast((message) => message.info.role === "assistant")?.info
+    if (last?.role !== "assistant" || last.time.completed || last.error) return
+    return last
+  }
+
+  const SHELL_NOTE = "The following tool was executed by the user"
+
+  /** Whether this assistant record holds a direct shell command of the person. */
+  function shellCommand(messages: MessageV2.WithParts[], assistant: MessageV2.Assistant) {
+    const parent = messages.find((message) => message.info.id === assistant.parentID)
+    return !!parent?.parts.some((part) => part.type === "text" && part.synthetic && part.text === SHELL_NOTE)
+  }
+
+  /** Whether the session's last turn ended with its process. The run journal
+   * says so, and also when the person had stopped it. A turn without a run
+   * leaves only its lease. */
+  async function leftBehind(session: Session.Info) {
+    const run = await RuntimeEvents.abandoned(session.id)
+    return run ?? (await FileLease.leftover(loopLeasePath(session.projectID, session.id)))
+  }
+
+  /** Whether the previous process left this session mid-turn. */
   export function interrupted(messages: MessageV2.WithParts[]) {
-    const last = messages.at(-1)
-    if (!last || last.info.role !== "assistant") return false
-    return !last.info.time.completed && !last.info.error
+    return !!unfinished(messages)
   }
 
   /**
@@ -336,15 +363,25 @@ export namespace SessionPrompt {
       // it.
       if (session.runPaths) continue
       const messages = await Session.messages({ sessionID: session.id }).catch(() => [])
-      if (!interrupted(messages)) continue
-      const last = messages.at(-1)!
-      if (session.parentID) {
+      const last = await (async () => {
+        const last = unfinished(messages)
+        if (!last || !shellCommand(messages, last)) return last
+        // A direct shell command is no turn: close it, and ask no model.
+        await recoverInterruptedTools(messages)
+      })()
+      if (!last) {
+        // The newest message may still wait for its answer. Only a turn that its
+        // process left behind starts it: after Stop or a failure it stays.
+        if (session.parentID || messages.at(-1)?.info.role !== "user") continue
+        if (!(await leftBehind(session).catch(() => false))) continue
+      }
+      if (last && session.parentID) {
         await Session.updateMessage({
-          ...(last.info as MessageV2.Assistant),
+          ...last,
           error: new MessageV2.AbortedError({
             message: "The server restarted while this worker was running.",
           }).toObject(),
-          time: { ...last.info.time, completed: now },
+          time: { ...last.time, completed: now },
         })
         continue
       }
@@ -368,10 +405,43 @@ export namespace SessionPrompt {
    */
   export async function pauseForRestart(): Promise<number> {
     let paused = 0
-    await Instance.each(() => {
+    await Instance.each(async () => {
+      const waiting = Object.entries(state()).flatMap(([sessionID, active]) =>
+        active.asked ? [{ sessionID, messageID: active.asked }] : [],
+      )
       paused += interrupt(new SessionRestart.Interruption())
+      for (const item of waiting) await reserveAnswer(item.sessionID, item.messageID)
     })
     return paused
+  }
+
+  /** Leave an unfinished answer to a message that waited behind a paused turn,
+   * the shape resumeInterrupted continues. A paused turn that is itself
+   * unfinished already has it. */
+  async function reserveAnswer(sessionID: string, messageID: string) {
+    const messages = await Session.messages({ sessionID })
+    const user = messages.at(-1)?.info
+    if (user?.role !== "user" || user.id !== messageID || unfinished(messages)) return
+    await Session.updateMessage({
+      id: await MessageV2.nextMessageID(sessionID),
+      role: "assistant",
+      parentID: user.id,
+      sessionID,
+      mode: user.agent,
+      agent: user.agent,
+      path: { cwd: await SessionFilesystem.workspace(sessionID), root: Instance.worktree },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      modelID: user.model.modelID,
+      providerID: user.model.providerID,
+      time: { created: Date.now() },
+    })
+  }
+
+  /** Whether a turn or a direct shell command runs that answers a message sent
+   * now, before it gives the session up. */
+  export function joinable(sessionID: string) {
+    return !!state()[sessionID]
   }
 
   export function assertNotBusy(sessionID: string) {
@@ -420,6 +490,7 @@ export namespace SessionPrompt {
     const reservation = pending().get(input.sessionID)
     if (reservation && reservation !== preparation(input.sessionID)) throw new Session.BusyError(input.sessionID)
     assertPreparing(input.sessionID)
+    const running = state()[input.sessionID]?.abort.signal
     const session = await Session.get(input.sessionID)
     Session.assertRunPaths(session)
     assertPreparing(input.sessionID)
@@ -465,8 +536,28 @@ export namespace SessionPrompt {
       return message
     }
 
-    return loop(input.sessionID)
+    return own(input.sessionID, message.info.id, running)
   })
+
+  /** Save a message for the turn that runs, which answers it before it ends.
+   * The caller does not wait for that answer. */
+  export async function join(input: PromptInput) {
+    const active = state()[input.sessionID]
+    const saved = prompt({ ...input, noReply: true })
+    if (!active) return saved
+    // Nothing is awaited before this: the turn ends only when no message is on
+    // its way to it.
+    const joining = Promise.allSettled([
+      active.joining,
+      saved.then((message) => {
+        active.asked = message.info.id
+      }),
+    ]).then(() => {
+      if (active.joining === joining) active.joining = undefined
+    })
+    active.joining = joining
+    return saved
+  }
 
   export async function resolvePromptParts(template: string): Promise<PromptInput["parts"]> {
     const parts: PromptInput["parts"] = [
@@ -1136,6 +1227,7 @@ export namespace SessionPrompt {
 
       if (!lastUser) throw new Error("No user message found in stream. This should never happen.")
       const user = lastUser
+      if (active?.abort.signal === abort) active.read = user.id
       const current = SessionLoopState.messageEpoch(user)
       if (current && current !== epoch) {
         epoch = current
@@ -1312,7 +1404,7 @@ export namespace SessionPrompt {
             finish,
           )
         }
-        if (finish.message) {
+        if (finish.message && !abort.aborted) {
           harnessInjections++
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
@@ -2229,7 +2321,7 @@ export namespace SessionPrompt {
             finish,
           )
         }
-        if (finish.message) {
+        if (finish.message && !abort.aborted) {
           harnessInjections++
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
@@ -2289,54 +2381,84 @@ export namespace SessionPrompt {
         }
       }
     })()
-    if (item) {
-      const current = state()[sessionID]
-      const queued = current?.abort.signal === abort ? current.callbacks : []
-      for (const q of queued) {
-        q.resolve(item)
-      }
-      return item
-    }
+    if (item) return item
     throw new Error("Impossible")
   }
 
-  export const loop = fn(Identifier.schema("session"), async (sessionID) => {
+  export const loop = fn(Identifier.schema("session"), (sessionID) => own(sessionID))
+
+  /** Run the session's loop, or wait for the one that runs. `messageID` is the
+   * message the caller wants answered. */
+  async function own(sessionID: string, messageID?: string, running?: AbortSignal): Promise<MessageV2.WithParts> {
     assertPreparing(sessionID)
     const session = await Session.get(sessionID)
     Session.assertRunPaths(session)
     await hooks.value?.beforeLoopAdmission?.({ sessionID })
-    const abort = await AuthoritySignal.exclusive(async () => {
+    const admitted = await AuthoritySignal.exclusive(async () => {
       assertPreparing(sessionID)
+      // Stop ended the turn that this message was sent to: it does not start.
+      if (running?.aborted && running.reason !== completed) running.throwIfAborted()
       const release = UpdateQuiescence.enter()
       try {
-        return start(sessionID)
+        const abort = start(sessionID)
+        if (abort) return { abort }
+        // Join the queue before anything is awaited: the running turn may be
+        // about to end, and it answers only the callers that it can see.
+        const answered = Promise.withResolvers<MessageV2.WithParts>()
+        const active = state()[sessionID]
+        active.callbacks.push({ resolve: answered.resolve, reject: answered.reject })
+        if (messageID) active.asked = messageID
+        return { answered: answered.promise }
       } finally {
         release()
       }
     })
-    if (!abort) {
-      return new Promise<MessageV2.WithParts>((resolve, reject) => {
-        const callbacks = state()[sessionID].callbacks
-        callbacks.push({ resolve, reject })
+    if (!admitted.abort) return admitted.answered
+    return turn(sessionID, admitted.abort)
+  }
+
+  /** Answer the session's messages under the controller that already owns it,
+   * then give the session up. */
+  async function turn(sessionID: string, abort: AbortSignal): Promise<MessageV2.WithParts> {
+    using _ = defer(() => cancel(sessionID, abort, completed))
+    const session = await Session.get(sessionID)
+
+    const run = async () => {
+      await using lease = await FileLease.acquire(
+        loopLeasePath(session.projectID, sessionID),
+        LOOP_LEASE_TIMEOUT,
+        abort,
+      )
+      return await lease.during(async () => {
+        abort.throwIfAborted()
+        try {
+          return await execute(sessionID, session, abort)
+        } finally {
+          // Streaming deltas are intentionally coalesced in-process. Do not
+          // publish the cross-process handoff until the final transcript is on
+          // disk, or the next owner can observe a finished assistant without its
+          // final text/reasoning parts.
+          await Session.flushPendingParts(sessionID)
+        }
       })
     }
-
-    using _ = defer(() => cancel(sessionID, abort, completed))
-
-    await using lease = await FileLease.acquire(loopLeasePath(session.projectID, sessionID), LOOP_LEASE_TIMEOUT, abort)
-    return await lease.during(async () => {
-      abort.throwIfAborted()
-      try {
-        return await execute(sessionID, session, abort)
-      } finally {
-        // Streaming deltas are intentionally coalesced in-process. Do not
-        // publish the cross-process handoff until the final transcript is on
-        // disk, or the next owner can observe a finished assistant without its
-        // final text/reasoning parts.
-        await Session.flushPendingParts(sessionID)
+    while (true) {
+      const item = await run()
+      const active = state()[sessionID]
+      while (active?.joining && !abort.aborted) await active.joining
+      // Nothing may be awaited from here to the return, which gives the session
+      // up: a message that arrives in between would be lost.
+      if (abort.aborted || !active) return item
+      // A message that came after the loop's last read gets its own answer, also
+      // when the turn before it failed.
+      if (active.asked && active.asked > (active.read ?? "")) {
+        active.ended = false
+        continue
       }
-    })
-  })
+      for (const waiting of active.callbacks.splice(0)) waiting.resolve(item)
+      return item
+    }
+  }
 
   /** A historical model can reference a provider that is no longer available
    * (e.g. its API key was removed) — validate before reusing it. */
@@ -3576,6 +3698,18 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
     command: z.string(),
   })
   export type ShellInput = z.infer<typeof ShellInput>
+  /** Give the session up after a direct shell command, or go on with the turn
+   * of a message that was sent during it. After Stop the session is already
+   * given up, and the message stays as it is. */
+  async function finishShell(sessionID: string, abort: AbortSignal) {
+    const active = state()[sessionID]
+    while (active?.joining && !abort.aborted) await active.joining
+    if (abort.aborted || !active?.asked) return cancel(sessionID, abort, completed)
+    await turn(sessionID, abort).catch((error) =>
+      log.warn("a message sent during a shell command was not answered", { sessionID, error }),
+    )
+  }
+
   export async function shell(input: ShellInput) {
     const session = await Session.get(input.sessionID)
     Session.assertRunPaths(session)
@@ -3589,7 +3723,8 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
     if (!abort) {
       throw new Session.BusyError(input.sessionID)
     }
-    using _ = defer(() => cancel(input.sessionID, abort, completed))
+    using _ = defer(() => void finishShell(input.sessionID, abort))
+    SessionStatus.set(input.sessionID, { type: "busy" })
 
     if (session.revert) {
       await SessionRevert.cleanup(session)
@@ -3616,7 +3751,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
       id: Identifier.ascending("part"),
       messageID: userMsg.id,
       sessionID: input.sessionID,
-      text: "The following tool was executed by the user",
+      text: SHELL_NOTE,
       synthetic: true,
     }
     await Session.updatePart(userPart)

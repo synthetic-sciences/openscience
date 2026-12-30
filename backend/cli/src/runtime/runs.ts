@@ -17,7 +17,9 @@ import { RuntimeEvents } from "./events"
 
 export namespace RuntimeRuns {
   const log = Log.create({ service: "runtime-runs" })
-  const executions = Instance.state(() => new Map<string, { sessionID: string; controller: AbortSignal }>())
+  const executions = Instance.state(
+    () => new Map<string, { sessionID: string; controller: AbortSignal; settled: Promise<void> }>(),
+  )
 
   export const Input = PromptInput.pick({
     sessionID: true,
@@ -215,8 +217,7 @@ export namespace RuntimeRuns {
       if (PermissionNext.evaluate("task", worker.name, rules).action === "deny")
         throw new BackgroundError("This chat does not allow that worker.")
     }
-    const active = await RuntimeEvents.activeRun(input.sessionID)
-    const busy = (() => {
+    const isBusy = () => {
       try {
         SessionPrompt.assertNotBusy(input.sessionID)
         return false
@@ -224,8 +225,16 @@ export namespace RuntimeRuns {
         if (error instanceof Session.BusyError) return true
         throw error
       }
-    })()
-    if (active || busy) {
+    }
+    const active = await RuntimeEvents.activeRun(input.sessionID)
+    // Taken before the record is read: a run that is gone here has a record that
+    // says so, and one that ends later still settles.
+    const execution = active ? executions().get(active) : undefined
+    const busy = isBusy()
+    if (busy && input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
+    // A turn or a direct shell command without a run of its own can still answer
+    // this message: its run starts now and waits for that answer.
+    join: if (active || (busy && !SessionPrompt.joinable(input.sessionID))) {
       // A dispatch is its own turn. Joining it to a live prompt would let
       // another user message take its place before the task wrapper runs.
       if (input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
@@ -239,20 +248,26 @@ export namespace RuntimeRuns {
             throw error
           })
         : undefined
-      if (!current || current.input.backgroundAgent || finished(current.run))
-        throw new RuntimeEvents.ActiveRunError(input.sessionID)
+      if (!current || current.input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
       const existing = input.messageID
         ? await MessageV2.get({ sessionID: input.sessionID, messageID: input.messageID }).catch((error) => {
             if (Storage.NotFoundError.isInstance(error)) return
             throw error
           })
         : undefined
+      // The loop can end at any await above, and then answers no further message.
+      // Once its run has recorded the result, this message starts its own run.
+      // Nothing is awaited between this check and the join.
+      if (!existing && !isBusy() && (execution || finished(current.run))) {
+        await execution?.settled
+        break join
+      }
+      if (finished(current.run)) throw new RuntimeEvents.ActiveRunError(input.sessionID)
       if (!existing) {
         const { requestID: _, message, effort: _effort, ...rest } = input
-        await SessionPrompt.prompt({
+        await SessionPrompt.join({
           ...rest,
           agent,
-          noReply: true,
           parts: input.parts ?? [{ type: "text", text: message! }],
         })
       }
@@ -320,6 +335,7 @@ export namespace RuntimeRuns {
 
   async function execute(run: Run) {
     const local = executions()
+    const settled = Promise.withResolvers<void>()
     try {
       // Admission and cancellation use the same lease. Install the controlled
       // prompt before releasing it, closing the gap before async preflight.
@@ -334,7 +350,7 @@ export namespace RuntimeRuns {
         if (finished(await reconcile(record))) return
         await update(run.sessionID, run.runID, { state: "running" })
         const { requestID: _, message, backgroundAgent, ...input } = record.input
-        const promise = SessionPrompt.controlled({
+        const promise = SessionPrompt.submit({
           ...input,
           messageID: run.messageID,
           agent: record.agent,
@@ -353,7 +369,7 @@ export namespace RuntimeRuns {
               : (input.parts ?? [{ type: "text", text: message! }]),
         })
         const controller = SessionPrompt.activeController(run.sessionID)
-        if (controller) local.set(run.runID, { sessionID: run.sessionID, controller })
+        if (controller) local.set(run.runID, { sessionID: run.sessionID, controller, settled: settled.promise })
         // Attach a rejection handler before releasing an async lease.
         void promise.catch(() => undefined)
         return { promise }
@@ -402,6 +418,7 @@ export namespace RuntimeRuns {
       })
     } finally {
       local.delete(run.runID)
+      settled.resolve()
     }
   }
 

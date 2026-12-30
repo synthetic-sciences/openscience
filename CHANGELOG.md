@@ -8,6 +8,14 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
+- You can now send a message while a direct shell command runs. It is answered when the command ends, and the composer shows Stop in the meantime.
+- After a crash during a direct shell command, OpenScience no longer makes a model call that nobody asked for.
+- "Pause and restart" for an update no longer leaves a message without an answer when the message waited during the final check.
+- When a check that your request asked for needs your approval after the answer is finished, the conversation now shows the card to allow or deny it.
+- When you deny such a check, OpenScience no longer asks for it again in the same turn.
+- The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
+- Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 

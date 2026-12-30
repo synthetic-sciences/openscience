@@ -172,6 +172,56 @@ test("a restart resumes the lead mid-turn, closes its orphaned Task call, and se
   }
 })
 
+test("a message that waited behind the interrupted answer does not hide it: the lead resumes and answers it, a worker is closed", async () => {
+  const fixture = provider()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const now = Date.now()
+        const lead = await Session.create({ workspace: "project" })
+        const worker = await Session.create({ parentID: lead.id })
+        const sessions = [lead, worker]
+        const turns = await Promise.all(
+          sessions.map((session) => interruptedTurn(session.id, tmp.path, worker.id, now - 60_000)),
+        )
+        const [waiting] = await Promise.all(
+          sessions.map((session) =>
+            SessionPrompt.prompt({
+              sessionID: session.id,
+              agent: "research",
+              model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+              noReply: true,
+              parts: [{ type: "text", text: "Also report the recall." }],
+            }),
+          ),
+        )
+
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([lead.id])
+        const closed = (await Session.messages({ sessionID: worker.id })).find(
+          (message) => message.info.id === turns[1].assistant,
+        )!.info
+        expect(closed.role === "assistant" && JSON.stringify(closed.error)).toContain("server restarted")
+
+        const deadline = Date.now() + 10_000
+        const answered = async () =>
+          (await Session.messages({ sessionID: lead.id })).some(
+            (message) =>
+              message.info.role === "assistant" &&
+              message.info.parentID === waiting.info.id &&
+              message.info.finish === "stop",
+          )
+        while (!(await answered()) && Date.now() < deadline) await Bun.sleep(50)
+        expect(await answered()).toBe(true)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
 test("a session that ran with extra sandbox paths is never resumed on its own", async () => {
   const fixture = provider()
   try {

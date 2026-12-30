@@ -5,6 +5,10 @@ description: "Start, continue, export, and import a research conversation."
 
 A session is one conversation: your requests, the responses, and the recorded tool activity. OpenScience saves sessions so you can return to a task.
 
+You can send a follow-up while the agent works or while a shell command you started with `!` runs. If the command is still running, the agent answers after it finishes. Choosing **Stop** cancels the current work and leaves any waiting message in the conversation without starting a reply.
+
+If a final check needs permission, choose **Allow** or **Deny** in the conversation. If you deny the check, OpenScience won't ask again during that turn.
+
 ## Local storage
 
 Session headers, messages, tool parts, todos and saved diffs are stored in
