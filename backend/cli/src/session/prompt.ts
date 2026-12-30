@@ -317,16 +317,12 @@ export namespace SessionPrompt {
     return last
   }
 
-  /** Whether this assistant record holds a direct shell command of the person,
-   * which answers a user record that nobody wrote. */
+  const SHELL_NOTE = "The following tool was executed by the user"
+
+  /** Whether this assistant record holds a direct shell command of the person. */
   function shellCommand(messages: MessageV2.WithParts[], assistant: MessageV2.Assistant) {
     const parent = messages.find((message) => message.info.id === assistant.parentID)
-    return (
-      parent?.info.role === "user" &&
-      !parent.info.internal &&
-      parent.parts.length > 0 &&
-      parent.parts.every((part) => part.type === "text" && part.synthetic)
-    )
+    return !!parent?.parts.some((part) => part.type === "text" && part.synthetic && part.text === SHELL_NOTE)
   }
 
   /** Whether the session's last turn ended with its process. The run journal
@@ -534,9 +530,7 @@ export namespace SessionPrompt {
       return message
     }
 
-    // Stop ended the turn that this message was sent to: it does not start.
-    if (running?.aborted && running.reason !== completed) running.throwIfAborted()
-    return own(input.sessionID, message.info.id)
+    return own(input.sessionID, message.info.id, running)
   })
 
   /** Save a message for the turn that runs, which answers it before it ends.
@@ -2341,13 +2335,15 @@ export namespace SessionPrompt {
 
   /** Run the session's loop, or wait for the one that runs. `messageID` is the
    * message the caller wants answered. */
-  async function own(sessionID: string, messageID?: string): Promise<MessageV2.WithParts> {
+  async function own(sessionID: string, messageID?: string, running?: AbortSignal): Promise<MessageV2.WithParts> {
     assertPreparing(sessionID)
     const session = await Session.get(sessionID)
     Session.assertRunPaths(session)
     await hooks.value?.beforeLoopAdmission?.({ sessionID })
     const admitted = await AuthoritySignal.exclusive(async () => {
       assertPreparing(sessionID)
+      // Stop ended the turn that this message was sent to: it does not start.
+      if (running?.aborted && running.reason !== completed) running.throwIfAborted()
       const release = UpdateQuiescence.enter()
       try {
         const abort = start(sessionID)
@@ -3698,7 +3694,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
       id: Identifier.ascending("part"),
       messageID: userMsg.id,
       sessionID: input.sessionID,
-      text: "The following tool was executed by the user",
+      text: SHELL_NOTE,
       synthetic: true,
     }
     await Session.updatePart(userPart)

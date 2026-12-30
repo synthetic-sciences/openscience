@@ -339,6 +339,59 @@ test("a crash during a direct shell command closes it without a model call", asy
   })
 }, 20_000)
 
+test("a crash while the model works on an approved plan continues that turn", async () => {
+  using fake = provider(() => answer("Plan done"))
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const session = await Session.create({ workspace: "project" })
+      const done = await SessionPrompt.shell({ sessionID: session.id, agent: "research", model, command: "true" })
+      // The plan tool writes the same kind of record, with its own text.
+      const asked = (await Session.messages({ sessionID: session.id })).find((item) => item.info.role === "user")!
+      await Session.updatePart({
+        ...(asked.parts[0] as MessageV2.TextPart),
+        text: "The plan at plan.md has been approved, you can now edit files. Execute the plan",
+      })
+      const { completed: _, ...time } = done.info.time as MessageV2.Assistant["time"]
+      await Session.updateMessage({ ...(done.info as MessageV2.Assistant), time })
+
+      expect(await SessionPrompt.resumeInterrupted()).toEqual([session.id])
+      await until("the model call", () => fake.requests.length === 1)
+      await until("the turn to end", () => !SessionPrompt.activeController(session.id))
+      expect(fake.requests).toHaveLength(1)
+    },
+  })
+}, 20_000)
+
+test("Stop just before a message reaches the queue keeps the message from starting", async () => {
+  using fake = provider(() => answer("Nobody asked"))
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const session = await Session.create({ workspace: "project" })
+      const shell = SessionPrompt.shell({ sessionID: session.id, agent: "research", model, command: "sleep 5" })
+      await until("the command", () => SessionPrompt.activeCount() === 1)
+      using _ = SessionPrompt.testing({
+        beforeLoopAdmission: async () => {
+          SessionPrompt.cancel(session.id)
+          await shell
+        },
+      })
+      const result = await send(session.id, "Second question.").then(
+        () => "answered",
+        () => "stopped",
+      )
+      expect(result).toBe("stopped")
+      expect(fake.requests).toHaveLength(0)
+      expect(SessionPrompt.activeCount()).toBe(0)
+    },
+  })
+}, 20_000)
+
 test.each([
   ["a dead process", true],
   ["nobody", false],
