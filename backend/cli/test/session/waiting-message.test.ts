@@ -12,6 +12,7 @@ import { RuntimeRuns } from "../../src/runtime/runs"
 import { Session } from "../../src/session"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionPrompt } from "../../src/session/prompt"
+import { SessionStatus } from "../../src/session/status"
 import { Storage } from "../../src/storage/storage"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
@@ -213,12 +214,11 @@ test("Stop does not start a message that waited", async () => {
   })
 }, 20_000)
 
-test.each([
-  ["ends", false],
-  ["is stopped", true],
-] as const)(
-  "a message sent during a direct shell command: the command %s",
-  async (_, stopped) => {
+test.each(
+  routes.flatMap(([name, send]) => [[name, "ends", send, false] as const, [name, "is stopped", send, true] as const]),
+)(
+  "sent through %s during a direct shell command that %s",
+  async (_, __, send, stopped) => {
     using fake = provider(() => answer("Second answer"))
     await using tmp = await tmpdir({ git: true, config: fake.config })
     await Instance.provide({
@@ -228,8 +228,10 @@ test.each([
         const session = await Session.create({ workspace: "project" })
         const shell = SessionPrompt.shell({ sessionID: session.id, agent: "research", model, command: "sleep 1.5" })
         await until("the command", () => SessionPrompt.activeCount() === 1)
-        const second = send(session.id, "Second question.").then(
-          () => "answered",
+        // The composer offers Stop while the command runs.
+        expect(SessionStatus.get(session.id).type).toBe("busy")
+        const second = Promise.resolve(send(session.id, "Second question.")).then(
+          (result) => ("state" in result && result.state !== "completed" ? "stopped" : "answered"),
           () => "stopped",
         )
         await saved(session.id, "Second question.")
@@ -241,6 +243,134 @@ test.each([
         const { replies } = await turn(session.id, "Second question.")
         expect(replies.map((reply) => reply.info.finish)).toEqual(stopped ? [] : ["stop"])
         expect(SessionPrompt.activeCount()).toBe(0)
+        expect(SessionStatus.get(session.id).type).toBe("idle")
+      },
+    })
+  },
+  20_000,
+)
+
+test("a run started during a turn that has no run waits for it and is answered by it", async () => {
+  const release = Promise.withResolvers<void>()
+  using fake = provider(async (call) => {
+    if (call === 1) await release.promise
+    return answer(`Answer ${call}`)
+  })
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const session = await Session.create({ workspace: "project" })
+      const first = send(session.id, "First question.")
+      await until("the first request", () => fake.requests.length === 1)
+      const second = submitRun(session.id, "Second question.")
+      await saved(session.id, "Second question.")
+      release.resolve()
+      await first
+      expect((await second).state).toBe("completed")
+      expect((await turn(session.id, "Second question.")).replies.map((reply) => reply.info.finish)).toEqual(["stop"])
+      expect(fake.requests).toHaveLength(2)
+    },
+  })
+}, 20_000)
+
+test("a message that waits during the final check survives a restart for an update", async () => {
+  using fake = provider((call) => answer(`Answer ${call}`))
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await fs.writeFile(path.join(tmp.path, "check.sh"), "#!/bin/sh\nexit 0\n")
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const asked = Promise.withResolvers<void>()
+      const unsubscribe = Bus.subscribe(PermissionNext.Event.Asked, async () => asked.resolve())
+      const session = await Session.create({ workspace: "project" })
+      const first = submitRun(session.id, "First question. The result must pass `sh check.sh`.")
+      await asked.promise
+      unsubscribe()
+      const second = submitRun(session.id, "Second question.")
+      await saved(session.id, "Second question.")
+      await Bun.sleep(200)
+      await SessionPrompt.pauseForRestart()
+      await Promise.all([first, second])
+      expect(fake.requests).toHaveLength(1)
+
+      // The next process.
+      HarnessState.reset()
+      Bus.subscribe(PermissionNext.Event.Asked, async (event) => {
+        await PermissionNext.reply({ requestID: event.properties.id, reply: "once" })
+      })
+      expect(await SessionPrompt.resumeInterrupted()).toEqual([session.id])
+      await until("the answer", async () =>
+        (await turn(session.id, "Second question.")).replies.some((reply) => reply.info.finish === "stop"),
+      )
+      await until("the turn to end", () => !SessionPrompt.activeController(session.id))
+      expect(fake.requests).toHaveLength(2)
+    },
+  })
+}, 20_000)
+
+test("a crash during a direct shell command closes it without a model call", async () => {
+  using fake = provider(() => answer("Nobody asked"))
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const session = await Session.create({ workspace: "project" })
+      const done = await SessionPrompt.shell({ sessionID: session.id, agent: "research", model, command: "true" })
+      // Back to the state in which a killed process leaves the command.
+      const { completed: _, ...time } = done.info.time as MessageV2.Assistant["time"]
+      await Session.updateMessage({ ...(done.info as MessageV2.Assistant), time })
+      const part = done.parts[0] as MessageV2.ToolPart
+      await Session.updatePart({
+        ...part,
+        state: { status: "running", input: part.state.input, time: { start: Date.now() } },
+      })
+
+      expect(await SessionPrompt.resumeInterrupted()).toEqual([])
+      await Bun.sleep(200)
+      expect(fake.requests).toHaveLength(0)
+      const closed = (await Session.messages({ sessionID: session.id })).at(-1)!
+      expect(closed.info.role === "assistant" && closed.info.time.completed).toBeGreaterThan(0)
+      expect(closed.parts.map((item) => item.type === "tool" && item.state.status)).toEqual(["error"])
+    },
+  })
+}, 20_000)
+
+test.each([
+  ["a dead process", true],
+  ["nobody", false],
+] as const)(
+  "a message without a run, whose turn was held by %s, after a restart",
+  async (_, crashed) => {
+    using fake = provider(() => answer("Answer"))
+    await using tmp = await tmpdir({ git: true, config: fake.config })
+    await Instance.provide({
+      directory: tmp.path,
+      init,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        await SessionPrompt.prompt({
+          sessionID: session.id,
+          model,
+          agent: "research",
+          noReply: true,
+          parts: [{ type: "text", text: "First question." }],
+        })
+        if (crashed) {
+          const dead = Bun.spawn(["true"])
+          await dead.exited
+          const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
+          await fs.mkdir(path.dirname(lease), { recursive: true })
+          await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: Date.now() }))
+        }
+        expect(await SessionPrompt.resumeInterrupted()).toEqual(crashed ? [session.id] : [])
+        if (!crashed) return
+        await until("the answer", async () =>
+          (await turn(session.id, "First question.")).replies.some((reply) => reply.info.finish === "stop"),
+        )
       },
     })
   },
@@ -271,6 +401,7 @@ test("Stop ends a running acceptance check", async () => {
       // The stopped check is no failure to hand back to the model.
       const messages = await Session.messages({ sessionID: session.id })
       expect(messages.map((message) => message.info.role)).toEqual(["user", "assistant"])
+      await until("the turn to end", () => !SessionPrompt.activeController(session.id))
     },
   })
 }, 20_000)

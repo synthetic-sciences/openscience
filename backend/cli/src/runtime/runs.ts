@@ -228,7 +228,10 @@ export namespace RuntimeRuns {
     }
     const active = await RuntimeEvents.activeRun(input.sessionID)
     const busy = isBusy()
-    join: if (active || busy) {
+    if (busy && input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
+    // A turn or a direct shell command without a run of its own can still answer
+    // this message: its run starts now and waits for that answer.
+    join: if (active || (busy && !SessionPrompt.joinable(input.sessionID))) {
       // A dispatch is its own turn. Joining it to a live prompt would let
       // another user message take its place before the task wrapper runs.
       if (input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
@@ -345,7 +348,7 @@ export namespace RuntimeRuns {
         if (finished(await reconcile(record))) return
         await update(run.sessionID, run.runID, { state: "running" })
         const { requestID: _, message, backgroundAgent, ...input } = record.input
-        const promise = SessionPrompt.controlled({
+        const promise = SessionPrompt.submit({
           ...input,
           messageID: run.messageID,
           agent: record.agent,

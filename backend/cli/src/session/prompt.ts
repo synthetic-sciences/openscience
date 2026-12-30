@@ -317,6 +317,26 @@ export namespace SessionPrompt {
     return last
   }
 
+  /** Whether this assistant record holds a direct shell command of the person,
+   * which answers a user record that nobody wrote. */
+  function shellCommand(messages: MessageV2.WithParts[], assistant: MessageV2.Assistant) {
+    const parent = messages.find((message) => message.info.id === assistant.parentID)
+    return (
+      parent?.info.role === "user" &&
+      !parent.info.internal &&
+      parent.parts.length > 0 &&
+      parent.parts.every((part) => part.type === "text" && part.synthetic)
+    )
+  }
+
+  /** Whether the session's last turn ended with its process. The run journal
+   * says so, and also when the person had stopped it. A turn without a run
+   * leaves only its lease. */
+  async function leftBehind(session: Session.Info) {
+    const run = await RuntimeEvents.abandoned(session.id)
+    return run ?? (await FileLease.leftover(loopLeasePath(session.projectID, session.id)))
+  }
+
   /** Whether the previous process left this session mid-turn. */
   export function interrupted(messages: MessageV2.WithParts[]) {
     return !!unfinished(messages)
@@ -341,12 +361,17 @@ export namespace SessionPrompt {
       // it.
       if (session.runPaths) continue
       const messages = await Session.messages({ sessionID: session.id }).catch(() => [])
-      const last = unfinished(messages)
+      const last = await (async () => {
+        const last = unfinished(messages)
+        if (!last || !shellCommand(messages, last)) return last
+        // A direct shell command is no turn: close it, and ask no model.
+        await recoverInterruptedTools(messages)
+      })()
       if (!last) {
-        // The newest message may still wait for its answer. Only a run that its
+        // The newest message may still wait for its answer. Only a turn that its
         // process left behind starts it: after Stop or a failure it stays.
-        if (messages.at(-1)?.info.role !== "user") continue
-        if (!(await RuntimeEvents.abandoned(session.id).catch(() => false))) continue
+        if (session.parentID || messages.at(-1)?.info.role !== "user") continue
+        if (!(await leftBehind(session).catch(() => false))) continue
       }
       if (last && session.parentID) {
         await Session.updateMessage({
@@ -378,10 +403,43 @@ export namespace SessionPrompt {
    */
   export async function pauseForRestart(): Promise<number> {
     let paused = 0
-    await Instance.each(() => {
+    await Instance.each(async () => {
+      const waiting = Object.entries(state()).flatMap(([sessionID, active]) =>
+        active.asked ? [{ sessionID, messageID: active.asked }] : [],
+      )
       paused += interrupt(new SessionRestart.Interruption())
+      for (const item of waiting) await reserveAnswer(item.sessionID, item.messageID)
     })
     return paused
+  }
+
+  /** Leave an unfinished answer to a message that waited behind a paused turn,
+   * the shape resumeInterrupted continues. A paused turn that is itself
+   * unfinished already has it. */
+  async function reserveAnswer(sessionID: string, messageID: string) {
+    const messages = await Session.messages({ sessionID })
+    const user = messages.at(-1)?.info
+    if (user?.role !== "user" || user.id !== messageID || unfinished(messages)) return
+    await Session.updateMessage({
+      id: await MessageV2.nextMessageID(sessionID),
+      role: "assistant",
+      parentID: user.id,
+      sessionID,
+      mode: user.agent,
+      agent: user.agent,
+      path: { cwd: await SessionFilesystem.workspace(sessionID), root: Instance.worktree },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      modelID: user.model.modelID,
+      providerID: user.model.providerID,
+      time: { created: Date.now() },
+    })
+  }
+
+  /** Whether a turn or a direct shell command runs that answers a message sent
+   * now, before it gives the session up. */
+  export function joinable(sessionID: string) {
+    return !!state()[sessionID]
   }
 
   export function assertNotBusy(sessionID: string) {
@@ -430,6 +488,7 @@ export namespace SessionPrompt {
     const reservation = pending().get(input.sessionID)
     if (reservation && reservation !== preparation(input.sessionID)) throw new Session.BusyError(input.sessionID)
     assertPreparing(input.sessionID)
+    const running = state()[input.sessionID]?.abort.signal
     const session = await Session.get(input.sessionID)
     Session.assertRunPaths(session)
     assertPreparing(input.sessionID)
@@ -475,6 +534,8 @@ export namespace SessionPrompt {
       return message
     }
 
+    // Stop ended the turn that this message was sent to: it does not start.
+    if (running?.aborted && running.reason !== completed) running.throwIfAborted()
     return own(input.sessionID, message.info.id)
   })
 
@@ -2303,9 +2364,14 @@ export namespace SessionPrompt {
       }
     })
     if (!admitted.abort) return admitted.answered
-    const abort = admitted.abort
+    return turn(sessionID, admitted.abort)
+  }
 
+  /** Answer the session's messages under the controller that already owns it,
+   * then give the session up. */
+  async function turn(sessionID: string, abort: AbortSignal): Promise<MessageV2.WithParts> {
     using _ = defer(() => cancel(sessionID, abort, completed))
+    const session = await Session.get(sessionID)
 
     const run = async () => {
       await using lease = await FileLease.acquire(
@@ -3579,17 +3645,15 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
     command: z.string(),
   })
   export type ShellInput = z.infer<typeof ShellInput>
-  /** Give the session up after a direct shell command. A message sent during the
-   * command starts its turn now; after Stop the session is already given up,
-   * and the message stays as it is. */
-  function finishShell(sessionID: string, abort: AbortSignal) {
+  /** Give the session up after a direct shell command, or go on with the turn
+   * of a message that was sent during it. After Stop the session is already
+   * given up, and the message stays as it is. */
+  async function finishShell(sessionID: string, abort: AbortSignal) {
     const active = state()[sessionID]
-    const waiting = active?.abort.signal === abort && active.asked ? active.callbacks.splice(0) : []
-    cancel(sessionID, abort, completed)
-    if (!waiting.length) return
-    void detached(() => own(sessionID, active.asked)).then(
-      (item) => waiting.forEach((caller) => caller.resolve(item)),
-      () => waiting.forEach((caller) => caller.reject()),
+    while (active?.joining && !abort.aborted) await active.joining
+    if (abort.aborted || !active?.asked) return cancel(sessionID, abort, completed)
+    await turn(sessionID, abort).catch((error) =>
+      log.warn("a message sent during a shell command was not answered", { sessionID, error }),
     )
   }
 
@@ -3606,7 +3670,8 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
     if (!abort) {
       throw new Session.BusyError(input.sessionID)
     }
-    using _ = defer(() => finishShell(input.sessionID, abort))
+    using _ = defer(() => void finishShell(input.sessionID, abort))
+    SessionStatus.set(input.sessionID, { type: "busy" })
 
     if (session.revert) {
       await SessionRevert.cleanup(session)
