@@ -41,6 +41,20 @@ if (process.argv[2] === "__openscience_windows_job_launcher__") {
   }
 }
 
+// Starts a program in the Windows sandbox. It must keep the environment it was
+// given, so nothing of the application may load first.
+if (process.argv[2] === "__openscience_mxc_launcher__") {
+  try {
+    const { Mxc } = await import("./sandbox/mxc")
+    process.exit(await Mxc.run(process.argv[3] ?? ""))
+  } catch (error) {
+    console.error(
+      `OpenScience could not start the sandbox, so the command did not run: ${error instanceof Error ? error.message : error}`,
+    )
+    process.exit(126)
+  }
+}
+
 if (process.argv[2] === "__openscience_darwin_responsibility_launcher__") {
   try {
     const { DarwinResponsibilityLauncher } = await import("./process/darwin-responsibility-launcher")

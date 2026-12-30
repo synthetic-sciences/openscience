@@ -5,6 +5,7 @@ import path from "path"
 import { Global } from "@/global"
 import { HostPrograms } from "@/process/host-programs"
 import { Log } from "@/util/log"
+import type { SandboxBackend } from "./backend"
 import { Egress } from "./egress"
 import { EgressRules } from "./egress-rules"
 import * as Shim from "./egress-shim"
@@ -21,7 +22,7 @@ export namespace EgressRuntime {
   export type Route =
     /** Linux: a private folder with the socket and the helper, to mount. */
     | { kind: "socket"; folder: string }
-    /** macOS: a local port. */
+    /** macOS and Windows: a local port. */
     | { kind: "port"; port: number; secret: string }
 
   const { SOCKET, HELPER } = Shim
@@ -87,7 +88,7 @@ export namespace EgressRuntime {
   }
 
   /** A proxy of its own, with its own rule. Only the self-test needs one. */
-  export function open(backend: "bubblewrap" | "seatbelt", rule: Egress.Options) {
+  export function open(backend: Exclude<SandboxBackend, "none">, rule: Egress.Options) {
     return backend === "bubblewrap" ? onSocket(rule) : onPort(rule)
   }
 
@@ -107,7 +108,7 @@ export namespace EgressRuntime {
 
   /** The way to the proxy, which is started when it does not run. Throws when it
    * cannot start; the command must then not run. */
-  export function route(backend: "bubblewrap" | "seatbelt"): Route {
+  export function route(backend: Exclude<SandboxBackend, "none">): Route {
     if (state.running && (!intact(state.running) || reachable(state.running.route))) {
       log.warn("the proxy's folder was changed, or commands can write there; starting a new proxy")
       // Not stopped: commands that already run may use it.

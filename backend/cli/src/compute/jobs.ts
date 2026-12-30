@@ -1,3 +1,4 @@
+import { SANDBOX_BACKENDS } from "@/sandbox/backend"
 import { spawn, type ChildProcess } from "node:child_process"
 import crypto from "node:crypto"
 import { Tracker } from "../experiments/tracker"
@@ -379,7 +380,7 @@ export namespace ComputeJobs {
       .object({
         requested: z.boolean(),
         enforced: z.boolean(),
-        backend: z.enum(["seatbelt", "bubblewrap", "none"]),
+        backend: z.enum(SANDBOX_BACKENDS),
         network: z.enum(["allow", "deny", "allowlist"]),
         warning: z.string().optional(),
       })

@@ -1,3 +1,4 @@
+import { SANDBOX_BACKENDS } from "@/sandbox/backend"
 import crypto from "node:crypto"
 import z from "zod"
 import { Bus } from "@/bus"
@@ -48,7 +49,7 @@ export namespace ProjectAccess {
     }),
     sandboxStatus: z.object({
       available: z.boolean(),
-      backend: z.enum(["seatbelt", "bubblewrap", "none"]),
+      backend: z.enum(SANDBOX_BACKENDS),
       reason: z.string().optional(),
     }),
   })

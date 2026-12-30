@@ -32,7 +32,7 @@ export interface ExecutionDecision {
     allowWrite: string[]
     onUnavailable: "warn" | "error" | "allow"
     requireProjectTrust?: boolean
-    backend: "seatbelt" | "bubblewrap" | "none"
+    backend: "seatbelt" | "bubblewrap" | "mxc" | "none"
     available: boolean
     enforced: boolean
   }

@@ -8,11 +8,14 @@ import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
 import { EgressRuntime } from "./egress-runtime"
 import * as EgressShim from "./egress-shim"
+import type { SandboxBackend } from "./backend"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
 import { SafeFileIO } from "@/file/safe-io"
+import { Mxc } from "./mxc"
 import { RunPaths } from "./run-paths"
 import { HostPrograms } from "@/process/host-programs"
+import { isSourceRuntime } from "@/process/source-runtime"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -36,7 +39,7 @@ const log = Log.create({ service: "sandbox" })
  * root; mounting the host root, even read-only, would defeat read isolation.
  */
 export namespace Sandbox {
-  export type Backend = "seatbelt" | "bubblewrap" | "none"
+  export type Backend = SandboxBackend
 
   export interface Policy {
     /** Absolute paths the sandboxed process may write to. */
@@ -172,6 +175,10 @@ export namespace Sandbox {
       if (!bin) return "none"
       return probeBubblewrap(bin) ? "bubblewrap" : "none"
     }
+    if (process.platform === "win32") {
+      const program = Mxc.executable()
+      return program && Mxc.works(program) ? "mxc" : "none"
+    }
     return "none"
   })
 
@@ -215,12 +222,26 @@ export namespace Sandbox {
         tool: "bwrap",
       }
     }
+    if (b === "mxc") {
+      return {
+        platform: process.platform,
+        backend: b,
+        available: true,
+        readIsolation: "grant_only",
+        networkIsolation: "deny_all",
+        tool: "wxc-exec.exe",
+      }
+    }
     const reason =
       process.platform === "darwin"
         ? "sandbox-exec not found on PATH"
         : process.platform === "linux"
           ? "bubblewrap (bwrap) is not installed, or unprivileged user namespaces are disabled"
-          : `no sandbox backend for platform "${process.platform}"`
+          : process.platform === "win32"
+            ? Mxc.executable()
+              ? "this Windows version cannot run the sandbox; it needs Windows 11 version 24H2 or later, with current updates"
+              : "wxc-exec.exe is missing from this installation"
+            : `no sandbox backend for platform "${process.platform}"`
     return {
       platform: process.platform,
       backend: "none",
@@ -313,20 +334,23 @@ PATH="$PATH:/usr/bin:/bin" rm -f "$ready"
 exec "$@"`
 
   /** Send the command's tools to the proxy, whatever proxy the user has. */
+  function proxyEnvironment(proxy: string) {
+    const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
+    return [
+      ...both("http_proxy", proxy),
+      ...both("https_proxy", proxy),
+      ...both("all_proxy", ""),
+      // What a command starts itself is in its own sandbox, so not behind the proxy.
+      ...both("no_proxy", "localhost,127.0.0.1,::1"),
+      // Node's own fetch looks at these variables only when told to.
+      "NODE_USE_ENV_PROXY=1",
+    ]
+  }
+
+  const proxyAddress = (route: { port: number; secret: string }) => `http://os:${route.secret}@127.0.0.1:${route.port}`
+
   function withEgress(argv: string[], temporary: string, egress?: EgressRuntime.Route) {
     if (!egress) return argv
-    const environment = (proxy: string) => {
-      const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
-      return [
-        ...both("http_proxy", proxy),
-        ...both("https_proxy", proxy),
-        ...both("all_proxy", ""),
-        // What a command starts itself is in its own sandbox, so not behind the proxy.
-        ...both("no_proxy", "localhost,127.0.0.1,::1"),
-        // Node's own fetch looks at these variables only when told to.
-        "NODE_USE_ENV_PROXY=1",
-      ]
-    }
     if (egress.kind === "socket")
       return [
         "/bin/sh",
@@ -334,16 +358,15 @@ exec "$@"`
         START_HELPER,
         "sh",
         "/usr/bin/env",
-        ...environment(`http://127.0.0.1:${EGRESS_PORT}`),
+        ...proxyEnvironment(`http://127.0.0.1:${EGRESS_PORT}`),
         ...argv,
       ]
     // Other users of this computer can read the arguments of a process, and the
     // secret would let them use the proxy. The private temp folder is not theirs.
     const file = path.join(temporary, "proxy-environment")
-    const proxy = `http://os:${egress.secret}@127.0.0.1:${egress.port}`
     fs.writeFileSync(
       file,
-      environment(proxy)
+      proxyEnvironment(proxyAddress(egress))
         .map((line) => `export ${line}\n`)
         .join(""),
       { flag: "wx", mode: 0o600 },
@@ -355,8 +378,11 @@ exec "$@"`
    * that nothing outside it, such as its launcher, ever sees the values.
    * A command with approved network can carry the user's publishing login, so
    * no folder where a command could have put its own `git` comes first there. */
+  const runFolders = (approved?: boolean) =>
+    RunPaths.folders().filter((folder) => !approved || !HostPrograms.writable(folder))
+
   function withRunEnvironment(argv: string[], approved?: boolean) {
-    const folders = RunPaths.folders().filter((folder) => !approved || !HostPrograms.writable(folder))
+    const folders = runFolders(approved)
     const first = folders.length
       ? ["/bin/sh", "-c", 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$@"', "sh", folders.join(path.delimiter)]
       : []
@@ -379,6 +405,62 @@ exec "$@"`
       ...argv,
     ]
     return withEgress(command, temporary, policy.egress)
+  }
+
+  /** What the sandbox sets for a command, beside what its caller gives it. */
+  interface Setting {
+    temporary: string
+    runtimePath?: string
+    /** A process of the agent: it gets --sandbox-env and --sandbox-path. */
+    agent?: boolean
+    /** The user approved its network access. */
+    approved?: boolean
+  }
+
+  /** Windows has no `env` program, so the launcher sets these instead. */
+  function mxcSpec(argv: string[], policy: Policy, setting: Setting): Spec {
+    const { temporary } = setting
+    const program = Mxc.executable()
+    if (!program) throw new UnavailableError("wxc-exec.exe is no longer in this installation")
+    const proxy = policy.egress?.kind === "port" ? policy.egress : undefined
+    if (policy.egress && !proxy) throw new UnavailableError("The Windows sandbox reaches the proxy through a port only")
+    const lines = [
+      ...["TMPDIR", "TMP", "TEMP"].map((name) => `${name}=${temporary}`),
+      ...(setting.runtimePath ? [`PATH=${setting.runtimePath}`] : []),
+      ...(setting.agent ? RunPaths.variables() : []),
+      ...(proxy ? proxyEnvironment(proxyAddress(proxy)) : []),
+    ]
+    const limits = policy.run?.limits ?? []
+    const file = Mxc.prepare({
+      program,
+      argv,
+      environment: Object.fromEntries(
+        lines.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      ),
+      folders: setting.agent ? runFolders(setting.approved) : [],
+      policy: {
+        hidden: policy.unreadable ?? [],
+        readOnly: [
+          ...(policy.readOnly ?? []),
+          ...(policy.protected ?? []),
+          ...limits.filter((item) => !item.write).map((item) => item.path),
+        ],
+        writable: [...policy.writable, ...limits.filter((item) => item.write).map((item) => item.path)],
+        readable: [...Mxc.system(), ...(policy.readable ?? [])],
+        temporary,
+        network: policy.network,
+        ...(proxy ? { proxy: proxy.port } : {}),
+      },
+    })
+    const entry = path.join(import.meta.dir, "..", "bootstrap.ts")
+    return { file: process.execPath, args: [...(isSourceRuntime() ? [entry] : []), Mxc.LAUNCHER_ARG, file] }
+  }
+
+  /** The program to spawn for `argv`, with its settings, in the active sandbox. */
+  function launchSpec(argv: string[], policy: Policy, setting: Setting): Spec {
+    if (backend() === "mxc") return mxcSpec(argv, policy, setting)
+    const command = setting.agent ? withRunEnvironment(argv, setting.approved) : argv
+    return specForArgv(withTempEnvironment(command, setting.temporary, policy, setting.runtimePath), policy)!
   }
 
   /** Stable writable config/cache roots for tools launched through the shell.
@@ -634,6 +716,8 @@ exec "$@"`
       roots.add(value)
     }
     const installation = (value: string) => {
+      // The markers are written with `/`, and the length stays the same.
+      const slashed = process.platform === "win32" ? value.replaceAll("\\", "/") : value
       const versioned = [
         { marker: "/.pyenv/versions/", depth: 1 },
         { marker: "/.asdf/installs/", depth: 2 },
@@ -645,15 +729,15 @@ exec "$@"`
         { marker: "/conda/envs/", depth: 1 },
         { marker: "/miniconda3/envs/", depth: 1 },
         { marker: "/.nvm/versions/node/", depth: 1 },
-      ].find((item) => value.includes(item.marker))
+      ].find((item) => slashed.includes(item.marker))
       if (versioned) {
-        const start = value.indexOf(versioned.marker) + versioned.marker.length
-        const parts = value.slice(start).split(path.sep).slice(0, versioned.depth)
+        const start = slashed.indexOf(versioned.marker) + versioned.marker.length
+        const parts = slashed.slice(start).split("/").slice(0, versioned.depth)
         add(value.slice(0, start) + parts.join(path.sep))
         return
       }
       for (const marker of ["/.bun/", "/.pyenv/", "/.asdf/", "/.volta/"]) {
-        const index = value.indexOf(marker)
+        const index = slashed.indexOf(marker)
         if (index >= 0) {
           add(value.slice(0, index + marker.length - 1))
           return
@@ -708,6 +792,10 @@ exec "$@"`
   export function tooBroadToConfine(p: string): boolean {
     if (p === "/" || p === path.parse(p).root) return true
     const home = os.homedir()
+    if (process.platform === "win32") {
+      // Windows compares names without regard to capitals.
+      return [home, ...Mxc.system()].some((root) => Filesystem.contains(p, root))
+    }
     if (p === home) return true
     if (home.startsWith(p + path.sep)) return true // ancestor of home, e.g. "/home", "/Users"
     const roots = [
@@ -1296,17 +1384,12 @@ exec "$@"`
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = specForArgv(
-        withTempEnvironment(
-          input.agent
-            ? withRunEnvironment([input.shell, "-c", input.command], input.escalateNetwork)
-            : [input.shell, "-c", input.command],
-          temporary,
-          policy,
-          runtimePath(temporary, input.runtime),
-        ),
-        policy,
-      )!
+      const s = launchSpec([input.shell, "-c", input.command], policy, {
+        temporary,
+        runtimePath: runtimePath(temporary, input.runtime),
+        agent: input.agent,
+        approved: input.escalateNetwork,
+      })
       log.info("sandboxing command", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, useShell: false, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
@@ -1368,10 +1451,12 @@ exec "$@"`
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const argv = input.agent
-        ? withRunEnvironment([input.file, ...args], input.escalateNetwork)
-        : [input.file, ...args]
-      const s = specForArgv(withTempEnvironment(argv, temporary, policy, selectedPath), policy)!
+      const s = launchSpec([input.file, ...args], policy, {
+        temporary,
+        runtimePath: selectedPath,
+        agent: input.agent,
+        approved: input.escalateNetwork,
+      })
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
@@ -1508,7 +1593,7 @@ exec "$@"`
             options: { enabled: true, network: input.egress ? "allowlist" : "deny" },
             ...input,
           })
-          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary, policy), policy)!
+          const spec = launchSpec([shell, "-c", command], policy, { temporary })
           return await runAsync(spec.file, spec.args, root)
         } finally {
           cleanup({ temporary })

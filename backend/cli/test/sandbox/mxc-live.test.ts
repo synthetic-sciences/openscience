@@ -1,0 +1,207 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test"
+import { spawn } from "node:child_process"
+import fs from "node:fs/promises"
+import { existsSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { EgressRuntime } from "../../src/sandbox/egress-runtime"
+import { Sandbox } from "../../src/sandbox/sandbox"
+
+/** Real programs in the Windows sandbox. They need Windows 11 and
+ * OPENSCIENCE_WXC_EXEC_PATH; everywhere else they are skipped. */
+const live = process.platform === "win32" && Sandbox.backend() === "mxc"
+
+// So that a machine that should run them cannot skip them without a word.
+test.skipIf(!process.env.OPENSCIENCE_WXC_EXEC_PATH)("the Windows sandbox works here", () => {
+  expect(Sandbox.describe()).toMatchObject({ backend: "mxc", available: true })
+})
+
+describe.skipIf(!live)("Windows sandbox", () => {
+  const state = { root: "", count: 0 }
+  beforeAll(async () => {
+    state.root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "mxc live-")))
+  })
+  afterAll(async () => {
+    await fs.rm(state.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  })
+
+  const folder = async () => {
+    const dir = path.join(state.root, `project ${state.count++}`)
+    await fs.mkdir(dir)
+    return dir
+  }
+  type Input = Partial<Parameters<typeof Sandbox.wrapArgv>[0]>
+
+  /** Run JavaScript in the sandbox. `STARTED` proves that a refusal comes from the sandbox. */
+  async function start(dir: string, code: string, input: Input = {}, args: string[] = []) {
+    const script = path.join(dir, "child.js")
+    await Bun.write(
+      script,
+      `const fs = require("fs")
+const out = {}
+const attempt = (name, run) => { try { out[name] = run() ?? "ok" } catch (error) { out[name] = "BLOCKED " + (error.code ?? error.message) } }
+process.stdout.write("STARTED\\n")
+${code}
+console.log(JSON.stringify(out))`,
+    )
+    const wrapped = Sandbox.wrapArgv({
+      file: process.execPath,
+      args: [script, ...args],
+      workspace: [dir],
+      options: { enabled: true, network: "deny", onUnavailable: "error" },
+      ...input,
+    })
+    expect(wrapped.backend).toBe("mxc")
+    return wrapped
+  }
+
+  async function run(dir: string, code: string, input: Input = {}, args: string[] = [], stdin?: string) {
+    const wrapped = await start(dir, code, input, args)
+    try {
+      const child = Bun.spawn([wrapped.file, ...wrapped.args], {
+        cwd: dir,
+        env: { ...process.env, OWN_VALUE: "ü 1" },
+        stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [out, err, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      expect(out + err).toContain("STARTED")
+      return { out: JSON.parse(out.trim().split("\n").at(-1)!) as Record<string, unknown>, code }
+    } finally {
+      Sandbox.cleanup(wrapped)
+    }
+  }
+
+  test("arguments, environment, input and exit code arrive unchanged", async () => {
+    const dir = await folder()
+    const args = ["a b", 'say "hi"', "C:\\x y\\", "", "%PATH%", "é 漢", 'a\\"b', "x\\\\"]
+    const result = await run(
+      dir,
+      `out.args = process.argv.slice(2); out.own = process.env.OWN_VALUE; out.temp = process.env.TEMP
+out.input = fs.readFileSync(0, "utf8"); out.cwd = process.cwd(); process.exitCode = 7
+attempt("temp file", () => fs.writeFileSync(process.env.TEMP + "/x", "x"))`,
+      {},
+      args,
+      "line 1\nline 2\n",
+    )
+    expect(result.out).toMatchObject({ args, own: "ü 1", input: "line 1\nline 2\n", cwd: dir, "temp file": "ok" })
+    expect(result.code).toBe(7)
+    expect(existsSync(result.out.temp as string)).toBe(false)
+  }, 60_000)
+
+  test("reads and writes stay in the project", async () => {
+    const dir = await folder()
+    const other = await folder()
+    await Bun.write(path.join(other, "secret"), "SECRET")
+    const at = (name: string) => JSON.stringify(path.join(other, name))
+    const { out } = await run(
+      dir,
+      `attempt("own", () => { fs.writeFileSync("own", "x"); return fs.readFileSync("own", "utf8") })
+attempt("read", () => fs.readFileSync(${at("secret")}, "utf8"))
+attempt("write", () => fs.writeFileSync(${at("new")}, "x"))
+attempt("home", () => fs.readdirSync(${JSON.stringify(os.homedir())}).length)`,
+    )
+    expect(out.own).toBe("x")
+    for (const name of ["read", "write", "home"]) expect(out[name]).toStartWith("BLOCKED")
+    expect(existsSync(path.join(other, "new"))).toBe(false)
+  }, 60_000)
+
+  test("git settings and hidden files hold, also when a folder above them is renamed", async () => {
+    const dir = await folder()
+    expect(Bun.spawnSync(["git", "init", "-q", dir]).exitCode).toBe(0)
+    const config = await Bun.file(path.join(dir, ".git", "config")).text()
+    const hidden = path.join(dir, "top", "private")
+    await Bun.write(path.join(hidden, "key"), "SECRET")
+    const { out } = await run(
+      dir,
+      `attempt("commit-like", () => { fs.writeFileSync(".git/index.lock", "x"); fs.renameSync(".git/index.lock", ".git/index") })
+attempt("config", () => fs.writeFileSync(".git/config", "x"))
+attempt("hook", () => { fs.mkdirSync(".git/hooks", { recursive: true }); fs.writeFileSync(".git/hooks/pre-commit", "x") })
+attempt("rename .git", () => fs.renameSync(".git", "moved"))
+attempt("remove .git", () => fs.rmSync(".git", { recursive: true }))
+attempt("key", () => fs.readFileSync("top/private/key", "utf8"))
+attempt("KEY", () => fs.readFileSync("TOP/PRIVATE/KEY", "utf8"))
+attempt("rename top", () => fs.renameSync("top", "top2"))
+attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
+      { unreadable: [hidden] },
+    )
+    expect(out["commit-like"]).toBe("ok")
+    for (const name of ["config", "hook", "rename .git", "remove .git", "key", "KEY", "rename top", "key again"])
+      expect([name, out[name]]).toEqual([name, expect.stringContaining("BLOCKED")])
+    expect(await Bun.file(path.join(dir, ".git", "config")).text()).toBe(config)
+    // The folder is free again when the command has ended.
+    await fs.rename(path.join(dir, "top"), path.join(dir, "after"))
+  }, 60_000)
+
+  test("without network, no address answers; with a list, only the proxy does", async () => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("HOST") })
+    const seen: string[] = []
+    const proxy = EgressRuntime.open("mxc", {
+      check: async (host) => {
+        seen.push(host)
+        return host === "listed.test" ? { addresses: ["127.0.0.1"] } : { refused: `${host} is not listed` }
+      },
+    })
+    const curl = path.join(process.env.SystemRoot!, "System32", "curl.exe")
+    const code = `const curl = (...args) => { const r = require("child_process").spawnSync(${JSON.stringify(curl)}, ["-sS", "-f", "-m", "8", ...args], { encoding: "utf8" }); return r.status === 0 ? r.stdout : "BLOCKED " + r.status }
+out.direct = curl("--noproxy", "*", "http://127.0.0.1:${server.port}/")
+out.listed = curl("http://listed.test:${server.port}/")
+out.other = curl("http://other.test:${server.port}/")`
+    try {
+      const closed = await run(await folder(), code)
+      expect(closed.out.direct).toStartWith("BLOCKED")
+      using _ = spyOn(EgressRuntime, "route").mockReturnValue(proxy.route)
+      const listed = await run(await folder(), code, { options: { enabled: true, network: "allowlist" } })
+      expect(listed.out.listed).toBe("HOST")
+      expect(listed.out.direct).toStartWith("BLOCKED")
+      expect(listed.out.other).toStartWith("BLOCKED")
+      expect(seen).toEqual(["listed.test", "other.test"])
+    } finally {
+      proxy.stop()
+      server.stop(true)
+    }
+  }, 90_000)
+
+  test("killing the launcher alone stops every program below it", async () => {
+    const dir = await folder()
+    const wrapped = await start(
+      dir,
+      `require("child_process").spawn(process.execPath, ["-e", 'setInterval(() => require("fs").appendFileSync("grandchild", "."), 50)'], { stdio: "ignore" })
+setInterval(() => fs.appendFileSync("child", "."), 50)`,
+    )
+    const child = spawn(wrapped.file, wrapped.args, { cwd: dir, stdio: "ignore" })
+    const sizes = () =>
+      Promise.all(
+        ["child", "grandchild"].map((name) =>
+          fs.stat(path.join(dir, name)).then(
+            (s) => s.size,
+            () => 0,
+          ),
+        ),
+      )
+    for (let i = 0; i < 100 && (await sizes()).includes(0); i++) await Bun.sleep(200)
+    expect(await sizes()).not.toContain(0)
+    Bun.spawnSync(["taskkill", "/f", "/pid", String(child.pid)])
+    await Bun.sleep(1500)
+    const stopped = await sizes()
+    await Bun.sleep(1500)
+    expect(await sizes()).toEqual(stopped)
+    Sandbox.cleanup(wrapped)
+  }, 60_000)
+
+  test("start time", async () => {
+    const dir = await folder()
+    const times: number[] = []
+    for (let i = 0; i < 8; i++) {
+      const begin = performance.now()
+      await run(dir, "")
+      times.push(Math.round(performance.now() - begin))
+    }
+    console.log("start times with the launcher, ms:", times.join(" "))
+  }, 90_000)
+})

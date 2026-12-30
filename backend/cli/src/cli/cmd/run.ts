@@ -35,6 +35,7 @@ import { Vcs } from "@/project/vcs"
 import { EgressRuntime } from "@/sandbox/egress-runtime"
 import { ToolVisibility } from "../../tool/visibility"
 import { Config } from "@/config/config"
+import { Mxc } from "@/sandbox/mxc"
 import { RunPaths } from "@/sandbox/run-paths"
 import { HostPrograms } from "@/process/host-programs"
 import { Sandbox } from "@/sandbox/sandbox"
@@ -117,19 +118,16 @@ const leftOut = (agent: Config.SkippedAgent) =>
 
 /** Record the --sandbox-* flags. Runs before the project loads, so nothing in
  * the project acts first. Exported for tests. */
-export function takeRunPaths(
-  args: {
-    sandboxRead?: string | string[]
-    sandboxReadWrite?: string | string[]
-    sandboxHide?: string | string[]
-    sandboxAllowHost?: string | string[]
-    sandboxEnv?: string | string[]
-    sandboxPath?: string | string[]
-    deny?: string | string[]
-    attach?: string
-  },
-  platform: NodeJS.Platform = process.platform,
-) {
+export function takeRunPaths(args: {
+  sandboxRead?: string | string[]
+  sandboxReadWrite?: string | string[]
+  sandboxHide?: string | string[]
+  sandboxAllowHost?: string | string[]
+  sandboxEnv?: string | string[]
+  sandboxPath?: string | string[]
+  deny?: string | string[]
+  attach?: string
+}) {
   const list = (value?: string | string[]) => [value ?? []].flat().map(String)
   const input = {
     read: list(args.sandboxRead),
@@ -149,8 +147,6 @@ export function takeRunPaths(
     throw new RunPaths.InvalidError(
       `${used} cannot be used with --attach: the server is another process and would not apply it.`,
     )
-  if (platform === "win32")
-    throw new RunPaths.InvalidError(`${used} cannot be used on Windows, which has no OpenScience sandbox.`)
   const unknown = deny.find((name) => !ToolVisibility.DENIABLE.includes(name))
   if (unknown !== undefined)
     throw new RunPaths.InvalidError(
@@ -200,6 +196,10 @@ export async function claimSandbox() {
     const backend = Sandbox.backend()
     try {
       if (backend !== "none") EgressRuntime.route(backend)
+      if (backend === "mxc")
+        UI.println(
+          "Note: on Windows, commands can still look up the names of other hosts, and small amounts of data can leave in such names.",
+        )
     } catch (error) {
       throw new RunPaths.InvalidError(error instanceof Error ? error.message : String(error))
     }
@@ -218,7 +218,7 @@ export async function claimSandbox() {
   // another program of the same name would run.
   const visible = [
     ...own,
-    "/usr",
+    ...(process.platform === "win32" ? Mxc.system() : ["/usr"]),
     ...HostPrograms.userPath().split(path.delimiter).filter(Boolean),
     ...(["read", "read-write"] as const).flatMap((rule) => RunPaths.entries(rule).flatMap((e) => [e.path, e.typed])),
   ]

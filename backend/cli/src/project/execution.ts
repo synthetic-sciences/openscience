@@ -1,3 +1,4 @@
+import { SANDBOX_BACKENDS } from "@/sandbox/backend"
 import crypto from "crypto"
 import z from "zod"
 import { NamedError } from "@synsci/util/error"
@@ -65,7 +66,7 @@ export namespace ExecutionAuthority {
       allowWrite: z.array(z.string()),
       onUnavailable: z.enum(["warn", "error", "allow"]),
       requireProjectTrust: z.boolean().default(false),
-      backend: z.enum(["seatbelt", "bubblewrap", "none"]),
+      backend: z.enum(SANDBOX_BACKENDS),
       available: z.boolean(),
       enforced: z.boolean(),
     }),

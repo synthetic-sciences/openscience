@@ -53,20 +53,20 @@ export namespace HostPrograms {
       " ",
     )
 
+  const EXTENSIONS = process.platform === "win32" ? [".exe", ".cmd", ".bat"] : [""]
+
   /** A safe folder can hold a link into the project, also one that leads to
    * nothing yet. A start by name would follow it, so the folder goes as well. */
   function leading(directory: string) {
     return NAMES.some((name) => {
       // Not path.join: it removes `..` as text, and the system follows links first.
-      const entry = directory + path.sep + name
-      return attempt(() => readlinkSync(entry)) !== undefined && writable(entry)
+      const entries = EXTENSIONS.map((extension) => directory + path.sep + name + extension)
+      return entries.some((entry) => attempt(() => readlinkSync(entry)) !== undefined && writable(entry))
     })
   }
 
   /** Commands may write in these folders from now on. */
   export function exclude(...folders: string[]) {
-    // Windows has no sandbox to leave.
-    if (process.platform === "win32") return
     const home = real(os.homedir())
     const added = folders
       .flatMap((folder) => [path.resolve(folder), real(folder)])
@@ -100,7 +100,9 @@ export namespace HostPrograms {
 
   /** `env` for a process that runs for the user or the agent. */
   export function environment<T extends NodeJS.ProcessEnv>(env: T): T {
-    return state.clean !== undefined && env.PATH === state.clean ? { ...env, PATH: state.original } : env
+    // A copy of the environment has the name as Windows gives it, often `Path`.
+    const name = process.platform === "win32" ? Object.keys(env).find((key) => key.toUpperCase() === "PATH") : "PATH"
+    return name && state.clean !== undefined && env[name] === state.clean ? { ...env, [name]: state.original } : env
   }
 
   /** The program to start outside the sandbox: never one that commands can

@@ -454,10 +454,8 @@ describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts",
   })
 })
 
-test("Windows refuses the flags, and no flag records nothing", () => {
-  expect(() => takeRunPaths({ sandboxAllowHost: "pypi.org" }, "win32")).toThrow("--sandbox-allow-host")
-  expect(() => takeRunPaths({ sandboxHide: os.tmpdir() }, "win32")).toThrow("--sandbox-hide")
-  takeRunPaths({}, "win32")
+test("no flag records nothing", () => {
+  takeRunPaths({})
   expect(RunPaths.active()).toBe(false)
 })
 
