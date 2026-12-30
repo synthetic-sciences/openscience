@@ -11,8 +11,12 @@ import { SendMessageTool } from "../../src/tool/send-message"
 import { tmpdir } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
 
-// Lists another test saved would send the subagents to another model.
-beforeEach(() => fs.rm(WorkerSettings.file(), { force: true }))
+// Lists another test saved would send the subagents to another model, and its
+// limits would stop them. The settings are kept in memory too.
+beforeEach(async () => {
+  await fs.rm(WorkerSettings.file(), { force: true })
+  Config.global.reset()
+})
 
 type Request = { tools: string[]; text: string; results: string[] }
 type Reply = string | { name: string; input: Record<string, unknown> }[]
