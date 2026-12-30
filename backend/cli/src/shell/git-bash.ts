@@ -28,13 +28,13 @@ export namespace GitBash {
     }
   }
 
+  const READY = ".openscience-ready"
   const home = () => path.join(Global.Path.data, "git", RELEASE.version)
   const shellOf = (folder: string) => path.join(folder, "bin", "bash.exe")
 
   /** The Git Bash that {@link install} made. */
   export function managed(): string | undefined {
-    const file = shellOf(home())
-    return fs.existsSync(file) ? file : undefined
+    return fs.existsSync(path.join(home(), READY)) ? shellOf(home()) : undefined
   }
 
   /** The installation of a bash: its programs and libraries are beside it. */
@@ -76,19 +76,21 @@ export namespace GitBash {
   async function download(release: typeof RELEASE) {
     const present = managed()
     if (present && works(present)) return present
+    // Not renamed into place at the end: Windows refuses that while a virus
+    // scanner still has one of the new files open. READY is written last instead.
     const target = home()
-    await fs.promises.mkdir(path.dirname(target), { recursive: true })
-    const staging = await fs.promises.mkdtemp(path.join(path.dirname(target), ".new-"))
+    const clean = () => fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    await clean()
+    await fs.promises.mkdir(target, { recursive: true })
+    const archive = path.join(target, "download.exe")
     try {
       const response = await fetch(release.url)
       if (!response.ok) throw new Error(`The download of Git Bash failed: ${response.status} ${response.statusText}`)
       const bytes = new Uint8Array(await response.arrayBuffer())
       if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== release.sha256)
         throw new Error("The download of Git Bash is not the expected file, so it was not installed")
-      const archive = path.join(staging, "git.exe")
       await fs.promises.writeFile(archive, bytes)
-      const folder = path.join(staging, "git")
-      const unpack = Bun.spawn([archive, "-y", `-o${folder}`], {
+      const unpack = Bun.spawn([archive, "-y", `-o${target}`], {
         env: process.env,
         stdin: "ignore",
         stdout: "ignore",
@@ -96,12 +98,13 @@ export namespace GitBash {
         windowsHide: true,
       })
       if ((await unpack.exited) !== 0) throw new Error("Git Bash could not be unpacked")
-      if (!works(shellOf(folder))) throw new Error("The new Git Bash does not work in the sandbox of this computer")
-      await fs.promises.rm(target, { recursive: true, force: true })
-      await fs.promises.rename(folder, target)
-      return shellOf(target)
-    } finally {
-      await fs.promises.rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+      if (!works(shellOf(target))) throw new Error("The new Git Bash does not work in the sandbox of this computer")
+      await fs.promises.writeFile(path.join(target, READY), "")
+    } catch (error) {
+      await clean().catch(() => {})
+      throw error
     }
+    await fs.promises.rm(archive, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+    return shellOf(target)
   }
 }
