@@ -740,9 +740,10 @@ exec "$@"`
     try {
       const settings = fs.readFileSync(path.join(path.dirname(folder), "pyvenv.cfg"), "utf8")
       const home = settings.match(/^home\s*=\s*(.+?)\s*$/m)?.[1]
-      if (!home || !/^([a-z]:)?[\\/](?![\\/])/i.test(home)) return []
+      const local = process.platform === "win32" ? /^[a-z]:[\\/](?![\\/])/i : /^\/(?!\/)/
+      if (!home || !local.test(home)) return []
       const real = fs.realpathSync.native(home)
-      return has(real, "python.exe") ? [home, real] : []
+      return has(real, "python.exe") ? [real] : []
     } catch {
       return []
     }
