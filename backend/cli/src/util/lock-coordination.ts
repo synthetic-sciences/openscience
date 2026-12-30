@@ -30,6 +30,13 @@ export namespace LockCoordination {
     )
   }
 
+  /** Whether opening a lock file with O_EXCL failed because the lock is taken.
+   * Windows reports EPERM, not EEXIST, while a released lock file is still
+   * being deleted, for example because a waiter has it open to read its owner. */
+  export function occupied(error: NodeJS.ErrnoException) {
+    return error.code === "EEXIST" || (process.platform === "win32" && error.code === "EPERM")
+  }
+
   function running(pid: number) {
     try {
       process.kill(pid, 0)
@@ -110,9 +117,11 @@ export namespace LockCoordination {
       // macOS may report EINVAL or EEXIST rather than ENOENT when recursive
       // mkdir races the final-lease cleanup removing an empty ancestor. Open
       // has the narrower retry set so a UUID collision remains fail-closed.
-      // Windows can instead deny access while an empty ancestor is pending
-      // deletion. Retry creation only; permanent denial still exhausts the bound.
-      const transient = codes.includes(error.code ?? "") || (process.platform === "win32" && error.code === "EPERM")
+      // Windows can instead deny access, or report ENOTDIR, while an empty
+      // ancestor is pending deletion. Retry creation only; permanent denial
+      // still exhausts the bound.
+      const windows = process.platform === "win32" && ["EPERM", "ENOTDIR"].includes(error.code ?? "")
+      const transient = codes.includes(error.code ?? "") || windows
       if (!transient || attempts.count >= 100) throw error
       attempts.count++
       await Bun.sleep(1)
