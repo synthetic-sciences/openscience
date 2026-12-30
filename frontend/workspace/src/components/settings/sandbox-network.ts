@@ -6,10 +6,11 @@ const CHOICES: { value: SandboxNetwork; label: string }[] = [
   { value: "allowlist", label: "Only listed hosts" },
 ]
 
+const ENFORCED = CHOICES.filter((choice) => choice.value !== "allow")
+
 /** `enforced`: the sandbox of this computer closes the network. It then does so
  * for "allow" too, so that choice would promise something that does not happen. */
-export const networkChoices = (enforced: boolean) =>
-  enforced ? CHOICES.filter((choice) => choice.value !== "allow") : CHOICES
+export const networkChoices = (enforced: boolean) => (enforced ? ENFORCED : CHOICES)
 
 export const networkChoice = (value: SandboxNetwork | undefined, enforced: boolean) =>
   networkChoices(enforced).find((choice) => choice.value === value) ?? CHOICES[1]!

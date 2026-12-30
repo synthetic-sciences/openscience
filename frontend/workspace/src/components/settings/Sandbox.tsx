@@ -5,7 +5,7 @@
 // (routes/settings/sandbox.ts) reports backend availability, persists the
 // config, and runs the empirical self-test the browser can't. Mirrors the
 // `openscience sandbox` CLI.
-import { Component, For, Show, createResource, createSignal, createUniqueId } from "solid-js"
+import { Component, For, Show, createMemo, createResource, createSignal, createUniqueId } from "solid-js"
 import { Select } from "@synsci/ui/select"
 import { Button } from "@synsci/ui/button"
 import { Switch } from "@synsci/ui/switch"
@@ -121,6 +121,9 @@ const Sandbox: Component = () => {
     const capability = status()?.networkIsolation
     return capability === "deny_all" || (capability === undefined && nativeBackendActive())
   }
+  // Select takes a new list of options as a new choice. Without the memo, each
+  // save makes a new list, and that saves again without end.
+  const networkOptions = createMemo(() => networkChoices(networkDenyEnforced()))
   const network = () => networkChoice(config().network, networkDenyEnforced())
   const pendingConfig = (base: SandboxConfig) =>
     writeQueue.reduce((current, item) => ({ ...current, ...item.body }), base)
@@ -360,16 +363,17 @@ const Sandbox: Component = () => {
                         {networkDenyEnforced()
                           ? networkSummary(network().value, true)
                           : "Allow permits outbound network access while loopback remains blocked."}
+                        <Show when={network().value === "allowlist"}>
+                          {" "}
+                          <button type="button" class="settings-inline-link" onClick={() => navigate("network")}>
+                            Edit hosts
+                          </button>
+                        </Show>
                       </span>
                     </div>
-                    <Show when={network().value === "allowlist"}>
-                      <Button variant="secondary" size="small" onClick={() => navigate("network")}>
-                        Edit hosts
-                      </Button>
-                    </Show>
                     <Select
                       aria-label="Network access"
-                      options={networkChoices(networkDenyEnforced())}
+                      options={networkOptions()}
                       current={network()}
                       value={(o) => o.value}
                       label={(o) => o.label}
