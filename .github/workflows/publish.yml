@@ -864,17 +864,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           # electron-builder does not traverse resources/sidecar when signing the app.
-          # Sign the verified source binary before it is copied into the installer.
+          # Sign the verified source binaries before they are copied into the installer.
+          $files = $env:OPENSCIENCE_DESKTOP_SIDECAR, (Join-Path (Split-Path $env:OPENSCIENCE_DESKTOP_SIDECAR) 'wxc-exec.exe')
           Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -Repository PSGallery -Scope CurrentUser
           Invoke-TrustedSigning `
             -Endpoint $env:WINDOWS_SIGNING_ENDPOINT `
             -CodeSigningAccountName $env:WINDOWS_SIGNING_ACCOUNT `
             -CertificateProfileName $env:WINDOWS_SIGNING_PROFILE `
-            -Files $env:OPENSCIENCE_DESKTOP_SIDECAR `
+            -Files ($files -join ',') `
             -FileDigest SHA256 `
             -TimestampRfc3161 'http://timestamp.acs.microsoft.com' `
             -TimestampDigest SHA256
-          & ./tooling/repo/verify-windows-signatures.ps1 -Files $env:OPENSCIENCE_DESKTOP_SIDECAR -Publisher $env:WINDOWS_SIGNING_PUBLISHER
+          & ./tooling/repo/verify-windows-signatures.ps1 -Files $files -Publisher $env:WINDOWS_SIGNING_PUBLISHER
       - name: Make sidecar executable
         if: steps.existing.outputs.found != 'true' && matrix.target != 'win'
         shell: bash

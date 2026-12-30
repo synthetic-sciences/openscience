@@ -42,7 +42,8 @@ export function verifySidecarAsset(asset: { state: string; size: number; digest:
 export async function extractSidecar(archive: string, destination: string, member: string, digest: string) {
   const actual = new Bun.CryptoHasher("sha256").update(await Bun.file(archive).arrayBuffer()).digest("hex")
   if (actual !== digest) throw new Error("Downloaded sidecar archive failed SHA-256 verification")
-  if (!["openscience", "openscience.exe"].includes(member)) throw new Error("Unexpected sidecar archive member")
+  if (!["openscience", "openscience.exe", "wxc-exec.exe"].includes(member))
+    throw new Error("Unexpected sidecar archive member")
   // Native bsdtar handles Windows ZIPs; GNU tar handles Linux tar.gz files.
   // Extract exactly one member to stdout, never arbitrary paths from an archive.
   const tar =
@@ -75,11 +76,16 @@ if (import.meta.main) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "openscience-desktop-sidecar-"))
   try {
     await $`gh release download ${`v${version}`} --repo ${repository} --pattern ${selected.asset} --dir ${directory}`
-    const binary = path.join(directory, selected.member)
-    await extractSidecar(path.join(directory, selected.asset), binary, selected.member, selected.digest)
-    await mkdir(path.dirname(selected.destination), { recursive: true })
-    await copyFile(binary, selected.destination)
-    await chmod(selected.destination, 0o755)
+    const folder = path.dirname(selected.destination)
+    await mkdir(folder, { recursive: true })
+    // Windows also needs the program that starts commands in the sandbox.
+    const members = selected.member === "openscience.exe" ? [selected.member, "wxc-exec.exe"] : [selected.member]
+    for (const member of members) {
+      const binary = path.join(directory, member)
+      await extractSidecar(path.join(directory, selected.asset), binary, member, selected.digest)
+      await copyFile(binary, path.join(folder, member))
+      await chmod(path.join(folder, member), 0o755)
+    }
     console.log(`Verified ${selected.asset} for v${version} from ${source}`)
   } finally {
     await rm(directory, { recursive: true, force: true })

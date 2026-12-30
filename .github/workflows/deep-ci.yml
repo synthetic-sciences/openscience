@@ -206,3 +206,11 @@ jobs:
         shell: bash
         working-directory: backend/cli
         run: ${{ matrix.command }}
+
+  windows-sandbox:
+    name: Windows sandbox
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows-sandbox-tests

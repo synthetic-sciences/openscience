@@ -16,6 +16,7 @@ import pkg from "../package.json"
 import { Script } from "@synsci/script"
 import { assertLinuxArm64PageSize } from "./linux-arm64-page-size"
 import { nativePackageName } from "./native-targets"
+import { addWxcExec } from "./wxc-exec"
 import { buildOptions, headlessAssets } from "./build-options"
 
 const options = buildOptions(process.argv.slice(2))
@@ -110,6 +111,8 @@ for (const item of options.targets) {
       OPENSCIENCE_ARTIFACT_SOURCE: JSON.stringify(artifactSource),
     },
   })
+
+  if (item.os === "win32") await addWxcExec(path.join(output, "bin"))
 
   if (item.os === "linux" && item.arch === "arm64") {
     const report = await assertLinuxArm64PageSize(path.join(output, "bin/openscience"))

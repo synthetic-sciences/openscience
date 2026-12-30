@@ -178,6 +178,13 @@ text extraction; both retain their own licenses. It also bundles @hyzyla/pdfium 
 the WebAssembly build of PDFium it ships (BSD-3-Clause and Apache-2.0, with the
 components listed in that package's THIRD_PARTY_NOTICES.md), to draw PDF pages.
 
+Windows sandbox (bundled in the Windows packages)
+------------------------------------------------
+wxc-exec.exe is Microsoft MXC 1.3.0 (https://github.com/microsoft/mxc), built from
+its source without its telemetry component. MIT License. Copyright (c) Microsoft
+Corporation. `openscience sandbox setup` downloads Git for Windows (GPL-2.0) from
+its own project; it is not part of any OpenScience package.
+
 Visual engine libraries (bundled in the desktop app, frontend/desktop/src/visual/lib)
 -----------------------------------------------------------------------------------
 The desktop app ships these unmodified browser builds so agent-written visual

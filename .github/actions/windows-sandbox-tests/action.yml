@@ -2,19 +2,17 @@ name: "Windows sandbox tests"
 description: "Run the live tests of the Windows sandbox. Needs a windows-11-arm machine: MXC does not run on Windows Server."
 inputs:
   wxc-exec:
-    description: "The x64 wxc-exec.exe to test"
-    required: true
+    description: "The x64 wxc-exec.exe to test; the one that OpenScience ships when empty"
+    required: false
+    default: ""
 runs:
   using: "composite"
   steps:
     # OpenScience for Windows is x64, so this machine emulates it.
     - name: Get Bun for x64
       shell: bash
-      env:
-        WXC_EXEC: ${{ inputs.wxc-exec }}
       run: |
         version=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' package.json)
-        echo "OPENSCIENCE_WXC_EXEC_PATH=$(cygpath -aw "$WXC_EXEC")" >> "$GITHUB_ENV"
         mkdir -p "$RUNNER_TEMP/bun" && cd "$RUNNER_TEMP/bun"
         curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v$version/bun-windows-x64-baseline.zip"
         curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v$version/SHASUMS256.txt"
@@ -22,9 +20,17 @@ runs:
         # This machine has no unzip.
         /c/Windows/System32/tar.exe -xf bun-windows-x64-baseline.zip
         cygpath -w "$PWD/bun-windows-x64-baseline" >> "$GITHUB_PATH"
-    - name: Install dependencies
+    - name: Install dependencies and find wxc-exec
       shell: bash
-      run: bun install --frozen-lockfile
+      env:
+        WXC_EXEC: ${{ inputs.wxc-exec }}
+      run: |
+        bun install --frozen-lockfile
+        if [ -z "$WXC_EXEC" ]; then
+          bun -e 'import { addWxcExec } from "./backend/cli/script/wxc-exec.ts"; await addWxcExec("wxc")'
+          WXC_EXEC=wxc/wxc-exec.exe
+        fi
+        echo "OPENSCIENCE_WXC_EXEC_PATH=$(cygpath -aw "$WXC_EXEC")" >> "$GITHUB_ENV"
     - name: Run the tests
       shell: bash
       working-directory: backend/cli

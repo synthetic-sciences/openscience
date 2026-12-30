@@ -6,6 +6,9 @@ import { windowsSigning } from "./windows-signing.mjs"
 
 const source = process.env.OPENSCIENCE_DESKTOP_SIDECAR
 if (!source) throw new Error("OPENSCIENCE_DESKTOP_SIDECAR must point to the native OpenScience runtime")
+const wxcExec = path.join(path.dirname(path.resolve(source)), "wxc-exec.exe")
+// electron-builder only warns about a missing file.
+if (process.platform === "win32" && !existsSync(wxcExec)) throw new Error(`${wxcExec} is missing`)
 // Local builds follow the CLI version instead of a hardcoded fallback that
 // silently goes stale between releases.
 const version =
@@ -34,6 +37,8 @@ export default {
       from: path.resolve(source),
       to: process.platform === "win32" ? "sidecar/openscience.exe" : "sidecar/openscience",
     },
+    // Starts commands in the Windows sandbox; the runtime looks for it beside itself.
+    ...(process.platform === "win32" ? [{ from: wxcExec, to: "sidecar/wxc-exec.exe" }] : []),
     // The project's licence and third-party notices travel with the app; the
     // bundled visual libraries' own licence texts are in src/visual/lib/licenses.
     { from: fileURLToPath(new URL("../../LICENSE", import.meta.url)), to: "LICENSE" },

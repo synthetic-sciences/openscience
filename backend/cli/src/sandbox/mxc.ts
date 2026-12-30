@@ -138,16 +138,28 @@ export namespace Mxc {
     return [...result.values()].map(({ name, value }) => `${name}=${value}`)
   }
 
+  /** The file of a program given by name. MXC starts files only, and looks for
+   * neither `npx.cmd` nor the PATH of the new environment. */
+  export function locate(argv: string[], env: string[]): string[] {
+    const [name = "", ...args] = argv
+    if (/[\\/]/.test(name)) return argv
+    const PATH = env.find((line) => /^path=/i.test(line))?.slice(5) ?? ""
+    const file = Bun.which(name, { PATH })
+    if (!file) throw new Error(`the program ${name} was not found`)
+    return [file, ...args]
+  }
+
   export function request(launch: Launch, cwd: string, base: NodeJS.ProcessEnv) {
     const { network, proxy } = launch.policy
     const open = network && proxy === undefined
+    const env = environment(base, launch)
     return {
       version: REQUEST_VERSION,
       containment: "processcontainer",
       process: {
-        commandLine: commandLine(launch.argv),
+        commandLine: commandLine(locate(launch.argv, env)),
         cwd,
-        env: environment(base, launch),
+        env,
         inheritDefaultEnv: false,
       },
       filesystem: filesystem(launch.policy),

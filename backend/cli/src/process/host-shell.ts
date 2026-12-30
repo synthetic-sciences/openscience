@@ -9,7 +9,7 @@ const BUILTINS = new Set(
 /** The full path of a program given by name. A program that is missing fails as
  * it did before: "command not found", exit code 1. */
 function locate(name: string) {
-  if (!name || name.includes("/") || BUILTINS.has(name)) return name
+  if (!name || /[\\/]/.test(name) || BUILTINS.has(name)) return name
   return HostPrograms.which(name) ?? `/nonexistent/${name}`
 }
 
@@ -35,14 +35,13 @@ function first(value: unknown): unknown {
  */
 export const $: typeof shell = new Proxy(shell, {
   apply(target, self, [strings, ...values]: [TemplateStringsArray, ...unknown[]]) {
-    const run = (parts: TemplateStringsArray, ...rest: unknown[]) => Reflect.apply(target, self, [parts, ...rest])
-    // Windows has no sandbox to leave, and its program names carry extensions.
-    // But a program that gets our own stdin waits there for as long as this
-    // process reads from it, as `openscience run --stdin-messages` does.
-    if (process.platform === "win32") {
-      if (strings.raw.some((part) => part.includes("<"))) return run(strings, ...values)
-      const raw = [...strings.raw.slice(0, -1), `${strings.raw.at(-1)} < /dev/null`]
-      return run(Object.assign([...raw], { raw }), ...values)
+    const run = (parts: TemplateStringsArray, ...rest: unknown[]) => {
+      // On Windows, a program that gets our own stdin waits there for as long as
+      // this process reads from it, as `openscience run --stdin-messages` does.
+      if (process.platform !== "win32" || strings.raw.some((part) => part.includes("<")))
+        return Reflect.apply(target, self, [parts, ...rest])
+      const raw = [...parts.raw.slice(0, -1), `${parts.raw.at(-1)} < /dev/null`]
+      return Reflect.apply(target, self, [Object.assign([...raw], { raw }), ...rest])
     }
     const [start, next] = strings.raw
     if (!start!.trim() && values.length && !/^\S/.test(next!)) return run(strings, first(values[0]), ...values.slice(1))

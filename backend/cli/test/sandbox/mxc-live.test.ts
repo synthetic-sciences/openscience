@@ -143,6 +143,57 @@ attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
     await fs.rename(path.join(dir, "top"), path.join(dir, "after"))
   }, 60_000)
 
+  test("a link does not lead out of the project", async () => {
+    const dir = await folder()
+    const other = await folder()
+    await Bun.write(path.join(other, "secret"), "SECRET")
+    // One that is there before the command, and one that the command makes.
+    await fs.symlink(other, path.join(dir, "before"), "junction")
+    const { out } = await run(
+      dir,
+      `attempt("before", () => fs.readFileSync("before/secret", "utf8"))
+attempt("before write", () => fs.writeFileSync("before/new", "x"))
+attempt("make", () => fs.symlinkSync(${JSON.stringify(other)}, "after", "junction"))
+attempt("after", () => fs.readFileSync("after/secret", "utf8"))
+attempt("after write", () => fs.writeFileSync("after/new", "x"))`,
+    )
+    for (const name of ["before", "before write", "after", "after write"])
+      expect([name, out[name]]).toEqual([name, expect.stringContaining("BLOCKED")])
+    expect(existsSync(path.join(other, "new"))).toBe(false)
+  }, 60_000)
+
+  test("a program is found by its name, also a .cmd file", async () => {
+    const dir = await folder()
+    const bin = path.join(dir, "bin")
+    await Bun.write(path.join(bin, "greet.cmd"), "@echo hello %~1\r\n")
+    const output = async (file: string, args: string[]) => {
+      const wrapped = Sandbox.wrapArgv({
+        file,
+        args,
+        workspace: [dir],
+        options: { enabled: true, network: "deny", onUnavailable: "error" },
+      })
+      const child = Bun.spawn([wrapped.file, ...wrapped.args], {
+        cwd: dir,
+        env: { ...process.env, PATH: [bin, process.env.PATH].join(";"), Path: undefined },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [out, err, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      Sandbox.cleanup(wrapped)
+      return { out: out.trim(), err, code }
+    }
+    expect(await output("greet", ["two words"])).toEqual({ out: "hello two words", err: "", code: 0 })
+    expect((await output("git", ["--version"])).out).toStartWith("git version")
+    const missing = await output("no-such-program", [])
+    expect(missing.code).toBe(126)
+    expect(missing.err).toContain("no-such-program was not found")
+  }, 60_000)
+
   test("a writable folder with a hidden file cannot move away", async () => {
     const dir = await folder()
     const second = await folder()

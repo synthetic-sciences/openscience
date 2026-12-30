@@ -116,7 +116,7 @@ describe("folders that must stay in place", () => {
 describe("request", () => {
   const make = (input: Partial<Mxc.Policy>) =>
     Mxc.request(
-      { program: "wxc", argv: ["a.exe"], environment: { SECRET: "s-1" }, folders: [], policy: policy(input) },
+      { program: "wxc", argv: ["C:\\a.exe"], environment: { SECRET: "s-1" }, folders: [], policy: policy(input) },
       "C:\\work",
       {},
     )
@@ -142,6 +142,6 @@ describe("request", () => {
     const value = make({})
     expect(value.process.inheritDefaultEnv).toBe(false)
     expect(value.process.env).toContain("SECRET=s-1")
-    expect(value.process.commandLine).toBe("a.exe")
+    expect(value.process.commandLine).toBe("C:\\a.exe")
   })
 })
