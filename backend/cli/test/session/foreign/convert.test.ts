@@ -247,7 +247,7 @@ describe("ForeignConvert.write", () => {
       const after = await Session.messages({ sessionID: session.id })
       const prunedTask = after[1].parts[0] as MessageV2.ToolPart
       expect((prunedTask.state as MessageV2.ToolStateCompleted).time.compacted).toBeDefined()
-      const wire = JSON.stringify(MessageV2.toModelMessages(after, model))
+      const wire = JSON.stringify(await MessageV2.toModelMessages(after, model))
       expect(wire).toContain("WORKER FOUND THE BUG")
     })
   })

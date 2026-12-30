@@ -55,6 +55,19 @@ test("billing imports preserve exact amounts, remain local and match only a uniq
   expect(await BillingImport.list()).toEqual([batch])
   expect(await BillingImport.records(start + 86400000, start + 2 * 86400000)).toEqual([])
 })
+test("billing imports accept ISO timestamps at minute and second precision", async () => {
+  const file = document()
+  file.records = ["2026-10-18T01:00Z", "2026-10-18T02:00+01:00", "2026-10-18T01:00:00.123Z"].map(
+    (occurred_at, index) => ({ ...file.records[0]!, billing_id: `line-${index}`, occurred_at }),
+  )
+  await BillingImport.add(file)
+  const records = await BillingImport.records(start, start + 86400000)
+  expect(records.map((record) => record.occurredAt).sort()).toEqual([
+    "2026-10-18T01:00:00.000Z",
+    "2026-10-18T01:00:00.000Z",
+    "2026-10-18T01:00:00.123Z",
+  ])
+})
 test("reordered and repeated imports are idempotent and overlapping batches do not duplicate billing records", async () => {
   const first = document()
   const batch = await BillingImport.add(first)

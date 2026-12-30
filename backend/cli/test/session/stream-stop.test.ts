@@ -26,8 +26,8 @@ async function until(check: () => boolean | Promise<boolean>) {
   }
 }
 
-test.each(["quiet-response", "active-tool"])(
-  "the actual Stop route cancels a %s with default response deadlines",
+test.each(["quiet-response", "pending-tool", "active-tool"])(
+  "the actual Stop route cancels %s with default response deadlines",
   async (mode) => {
     let requests = 0
     let cancelled = false
@@ -62,6 +62,10 @@ test.each(["quiet-response", "active-tool"])(
                   }) + chunk({}, "tool_calls"),
                 ),
               )
+              if (mode === "active-tool") {
+                controller.enqueue(encoder.encode("data: [DONE]\n\n"))
+                controller.close()
+              }
             },
             cancel() {
               cancelled = true
@@ -107,7 +111,7 @@ test.each(["quiet-response", "active-tool"])(
           agent: "research",
           delegation: false,
           system: marker,
-          tools: mode === "active-tool" ? { stop_fixture: true } : {},
+          tools: mode !== "quiet-response" ? { stop_fixture: true } : {},
           parts: [{ type: "text", text: "Run the local fixture once." }],
         })
         let settled = false
@@ -121,14 +125,21 @@ test.each(["quiet-response", "active-tool"])(
           await until(async () => {
             if (mode === "active-tool" && !toolStarted) return false
             const messages = await Session.messages({ sessionID: session.id })
-            return messages.some((message) =>
-              message.parts.some((part) => part.type === "text" && part.text === "Keep this partial answer."),
+            const parts = messages.flatMap((message) => message.parts)
+            return (
+              parts.some((part) => part.type === "text" && part.text === "Keep this partial answer.") &&
+              (mode !== "pending-tool" ||
+                parts.some(
+                  (part) => part.type === "tool" && part.callID === "stop_tool" && part.state.status === "pending",
+                ))
             )
           })
           const response = await SessionRoutes().request(`/${session.id}/abort`, { method: "POST" })
           expect(response.status).toBe(200)
           expect(await response.json()).toBe(true)
-          await until(() => settled && cancelled && (mode !== "active-tool" || toolStopped))
+          await until(() => settled && (mode === "active-tool" ? toolStopped : cancelled))
+          expect(toolStarted).toBe(mode === "active-tool")
+          expect(toolStopped).toBe(mode === "active-tool")
           const result = await running
           expect(result.info).toMatchObject({ role: "assistant", error: { name: "MessageAbortedError" } })
           expect(result.parts.find((part) => part.type === "text")).toMatchObject({
@@ -138,10 +149,16 @@ test.each(["quiet-response", "active-tool"])(
           expect(requests).toBe(1)
           expect(SessionStatus.get(session.id)).toEqual({ type: "idle" })
           expect(SessionPrompt.activeController(session.id)).toBeUndefined()
-          if (mode === "active-tool") {
+          if (mode !== "quiet-response") {
             const messages = await Session.messages({ sessionID: session.id })
             expect(messages.flatMap((message) => message.parts).filter((part) => part.type === "tool")).toEqual([
-              expect.objectContaining({ callID: "stop_tool", state: expect.objectContaining({ status: "error" }) }),
+              expect.objectContaining({
+                callID: "stop_tool",
+                state: expect.objectContaining({
+                  status: "error",
+                  ...(mode === "pending-tool" ? { metadata: expect.objectContaining({ started: false }) } : {}),
+                }),
+              }),
             ])
           }
         } finally {

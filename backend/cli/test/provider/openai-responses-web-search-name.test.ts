@@ -46,11 +46,8 @@ function replay() {
   return fetch as unknown as typeof globalThis.fetch
 }
 
-/** The provider-defined web search tool under the name the caller registered
- *  it with. `name` is fixed by the factory, so a caller that needs a different
- *  one overrides it on the tool it hands to the SDK. */
 function registeredAs(name: string) {
-  return { [name]: { ...webSearch(), name } as Tool }
+  return { [name]: webSearch() }
 }
 
 async function names(tools: Record<string, Tool>) {

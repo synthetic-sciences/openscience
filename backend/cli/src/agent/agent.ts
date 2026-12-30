@@ -546,6 +546,8 @@ export namespace Agent {
       },
       temperature: 0.3,
       messages,
+      // The system messages are ours; without this the SDK prints a warning.
+      allowSystemInMessages: true,
       model: language,
       schema,
     } satisfies Parameters<typeof generateObject>[0]

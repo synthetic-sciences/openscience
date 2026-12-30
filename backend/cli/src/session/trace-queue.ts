@@ -1,5 +1,6 @@
 import path from "node:path"
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import type { Database } from "bun:sqlite"
 import { Global } from "@/global"
 import { Storage } from "@/storage/storage"
@@ -21,7 +22,7 @@ export namespace TraceQueue {
     event_id: z.string().uuid(),
     schema_version: z.literal(2),
     event_type: Kind,
-    occurred_at: z.string().datetime(),
+    occurred_at: datetime(),
     installation_id: z.string().uuid(),
     trace_id: z.string(),
     span_id: z.string(),
@@ -44,13 +45,13 @@ export namespace TraceQueue {
     revision: z.string().default("initial"),
     batchSize: z.number().int().min(1).max(64).default(64),
     delivered: z.number().int().nonnegative().default(0),
-    lastDelivery: z.string().datetime().optional(),
+    lastDelivery: datetime().optional(),
     error: z.string().optional(),
   })
   export const Attempt = z.object({
     deliveryID: z.string(),
-    startedAt: z.string().datetime(),
-    completedAt: z.string().datetime().optional(),
+    startedAt: datetime(),
+    completedAt: datetime().optional(),
     httpStatus: z.number().int().min(100).max(599).optional(),
     state: z.enum(["pending", "response_received", "rejected", "acknowledged", "partial", "unknown"]).catch("unknown"),
   })

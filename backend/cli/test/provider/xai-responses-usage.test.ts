@@ -6,8 +6,7 @@ import { streamText } from "ai"
  *  with `response.created` carrying `"usage": null`; @ai-sdk/xai@2.0.51 marked
  *  that field optional (accepts *absent*) rather than nullable, so the first
  *  SSE event failed every branch of the chunk union and the turn died before
- *  any content. tooling/patches/@ai-sdk%2Fxai@2.0.51.patch makes it nullish,
- *  matching the upstream fix in @ai-sdk/xai@4.0.25. */
+ *  any content. The adapter must keep accepting null there. */
 const events = [
   {
     sequence_number: 0,

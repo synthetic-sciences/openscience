@@ -71,9 +71,13 @@ function action<const Value extends ComputeAction>(value: Value) {
   return z.literal(value).describe(`${ACTION_DESCRIPTIONS[value]} Exact input: ${ACTION_EXAMPLES[value]}`)
 }
 
-const ComputeTarget = JobBroker.Target.describe(
-  'Object: {"kind":"local"}, {"kind":"modal"}, or {"kind":"ssh","host_id":"saved-host-id"}; never a quoted JSON string.',
-)
+// Each kind is a distinct literal. A plain union keeps the tool's anyOf
+// schema for strict providers that reject oneOf.
+const ComputeTarget = z
+  .union(JobBroker.Target.options)
+  .describe(
+    'Object: {"kind":"local"}, {"kind":"modal"}, or {"kind":"ssh","host_id":"saved-host-id"}; never a quoted JSON string.',
+  )
 const ComputeWorkload = z
   .object({
     name: z.string().trim().min(1).max(120),

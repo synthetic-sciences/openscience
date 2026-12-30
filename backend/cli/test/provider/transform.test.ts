@@ -2387,8 +2387,7 @@ describe("ProviderTransform.variants", () => {
     // 2026). Two paths:
     //  • EFFORT (output_config.effort, full low→max incl. xhigh): the newest
     //    Claudes that REJECT manual thinking — Opus 4.7/4.8, Sonnet 5, Mythos 5,
-    //    and the 5+ generation. The SDK effort enum is widened to
-    //    include xhigh/max by tooling/patches/@ai-sdk%2Fanthropic@2.0.57.patch.
+    //    and the 5+ generation.
     //  • CLASSIC thinking-budget (low/medium/high/max): everything else — Opus
     //    4.5/4.6, Sonnet 4.5/4.6, Haiku 4.5 — which have no effort param (4.5
     //    would 400) but accept a manual thinking budget.

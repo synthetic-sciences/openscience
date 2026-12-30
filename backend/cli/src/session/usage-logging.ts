@@ -2,6 +2,7 @@ import path from "node:path"
 import { createHash } from "node:crypto"
 import type { LanguageModelUsage, ProviderMetadata } from "ai"
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { Global } from "@/global"
 import { CredentialLifecycle } from "@/credentials/lifecycle"
 import { OpenScience } from "@/openscience"
@@ -108,6 +109,10 @@ function schedule() {
 }
 
 export namespace UsageLogging {
+  // Image requests and older provider adapters only report aggregate counts.
+  export type Usage = Omit<LanguageModelUsage, "inputTokenDetails" | "outputTokenDetails"> &
+    Partial<Pick<LanguageModelUsage, "inputTokenDetails" | "outputTokenDetails">>
+
   export type Context = NonNullable<Awaited<ReturnType<typeof context>>>
   export type Binding = {
     context: Context
@@ -182,7 +187,7 @@ export namespace UsageLogging {
     quarantined: z.number().int(),
     delivered: z.number().int(),
     lastDelivery: z.string().optional(),
-    oldestQueuedAt: z.string().datetime().optional(),
+    oldestQueuedAt: datetime().optional(),
     stalled: z.boolean().optional(),
     lastAttempt: TraceQueue.Attempt.optional(),
     rejection: TraceQueue.Rejection.optional(),
@@ -191,7 +196,7 @@ export namespace UsageLogging {
 
   /** Retain only numeric provider usage. Missing usage is unknown, never an
    * invented zero or a count estimated from the generated text. */
-  export function reported(usage: LanguageModelUsage, metadata?: ProviderMetadata, provider?: string) {
+  export function reported(usage: Usage, metadata?: ProviderMetadata, provider?: string) {
     const cost = object(metadata?.openrouter?.usage).cost
     const price = typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null
     return {
@@ -199,14 +204,19 @@ export namespace UsageLogging {
       usage: {
         input_tokens: count(usage.inputTokens),
         output_tokens: count(usage.outputTokens),
-        total_tokens: count(usage.totalTokens),
-        reasoning_tokens: count(usage.reasoningTokens),
-        cached_input_tokens: count(usage.cachedInputTokens),
+        // SDK 6 recomputes the sum and keeps a V2 provider's original total in raw.
+        total_tokens: count(usage.raw?.totalTokens) ?? count(usage.totalTokens),
+        reasoning_tokens: count(usage.outputTokenDetails?.reasoningTokens ?? usage.reasoningTokens),
+        cached_input_tokens: count(usage.inputTokenDetails?.cacheReadTokens ?? usage.cachedInputTokens),
         cache_creation_input_tokens: count(
-          metadata?.anthropic?.cacheCreationInputTokens ??
+          usage.inputTokenDetails?.cacheWriteTokens ??
+            metadata?.anthropic?.cacheCreationInputTokens ??
             object(metadata?.bedrock?.usage).cacheWriteInputTokens ??
             object(metadata?.venice?.usage).cacheCreationInputTokens ??
             object(object(metadata?.openrouter?.usage).promptTokensDetails).cacheWriteTokens ??
+            object(metadata?.openai?.usage).cacheWriteTokens ??
+            object(metadata?.azure?.usage).cacheWriteTokens ??
+            (provider ? object(metadata?.[provider]?.usage).cacheWriteTokens : undefined) ??
             metadata?.openai?.cacheCreationInputTokens ??
             metadata?.azure?.cacheCreationInputTokens ??
             (provider ? object(metadata?.[provider]).cacheCreationInputTokens : undefined),
@@ -246,7 +256,7 @@ export namespace UsageLogging {
 
   export async function record(
     input: Binding & {
-      usage: LanguageModelUsage
+      usage: Usage
       metadata?: ProviderMetadata
       duration: number
       content?: unknown

@@ -1,0 +1,88 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2942,6 +2942,9 @@
+       strictSchemaEnforcement,
+       isKnownModel
+     } = getModelCapabilities(this.modelId);
++    if (["claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"].includes(this.modelId) && (toolChoice?.type === "required" || toolChoice?.type === "tool")) {
++      throw new Error(this.modelId + " does not support forced tool selection. Use automatic tool selection.");
++    }
+     if (!isKnownModel && maxOutputTokens == null) {
+       warnings.push({
+         type: "other",
+@@ -3081,7 +3084,7 @@
+       top_p: topP,
+       stop_sequences: stopSequences,
+       // provider specific settings:
+-      ...(isThinking || prefixMismatchBehavior != null) && {
++      ...(isThinking || prefixMismatchBehavior != null || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5")) && {
+         thinking: {
+           ...thinkingType != null && { type: thinkingType },
+           ...thinkingBudget != null && { budget_tokens: thinkingBudget },
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -2978,6 +2978,9 @@
+       strictSchemaEnforcement,
+       isKnownModel
+     } = getModelCapabilities(this.modelId);
++    if (["claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"].includes(this.modelId) && (toolChoice?.type === "required" || toolChoice?.type === "tool")) {
++      throw new Error(this.modelId + " does not support forced tool selection. Use automatic tool selection.");
++    }
+     if (!isKnownModel && maxOutputTokens == null) {
+       warnings.push({
+         type: "other",
+@@ -3117,7 +3120,7 @@
+       top_p: topP,
+       stop_sequences: stopSequences,
+       // provider specific settings:
+-      ...(isThinking || prefixMismatchBehavior != null) && {
++      ...(isThinking || prefixMismatchBehavior != null || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5")) && {
+         thinking: {
+           ...thinkingType != null && { type: thinkingType },
+           ...thinkingBudget != null && { budget_tokens: thinkingBudget },
+diff --git a/dist/internal/index.js b/dist/internal/index.js
+--- a/dist/internal/index.js
++++ b/dist/internal/index.js
+@@ -2939,6 +2939,9 @@
+       strictSchemaEnforcement,
+       isKnownModel
+     } = getModelCapabilities(this.modelId);
++    if (["claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"].includes(this.modelId) && (toolChoice?.type === "required" || toolChoice?.type === "tool")) {
++      throw new Error(this.modelId + " does not support forced tool selection. Use automatic tool selection.");
++    }
+     if (!isKnownModel && maxOutputTokens == null) {
+       warnings.push({
+         type: "other",
+@@ -3078,7 +3081,7 @@
+       top_p: topP,
+       stop_sequences: stopSequences,
+       // provider specific settings:
+-      ...(isThinking || prefixMismatchBehavior != null) && {
++      ...(isThinking || prefixMismatchBehavior != null || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5")) && {
+         thinking: {
+           ...thinkingType != null && { type: thinkingType },
+           ...thinkingBudget != null && { budget_tokens: thinkingBudget },
+diff --git a/dist/internal/index.mjs b/dist/internal/index.mjs
+--- a/dist/internal/index.mjs
++++ b/dist/internal/index.mjs
+@@ -2963,6 +2963,9 @@
+       strictSchemaEnforcement,
+       isKnownModel
+     } = getModelCapabilities(this.modelId);
++    if (["claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"].includes(this.modelId) && (toolChoice?.type === "required" || toolChoice?.type === "tool")) {
++      throw new Error(this.modelId + " does not support forced tool selection. Use automatic tool selection.");
++    }
+     if (!isKnownModel && maxOutputTokens == null) {
+       warnings.push({
+         type: "other",
+@@ -3102,7 +3105,7 @@
+       top_p: topP,
+       stop_sequences: stopSequences,
+       // provider specific settings:
+-      ...(isThinking || prefixMismatchBehavior != null) && {
++      ...(isThinking || prefixMismatchBehavior != null || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5")) && {
+         thinking: {
+           ...thinkingType != null && { type: thinkingType },
+           ...thinkingBudget != null && { budget_tokens: thinkingBudget },

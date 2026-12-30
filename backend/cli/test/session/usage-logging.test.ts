@@ -3,7 +3,6 @@ import { TraceQueue } from "../../src/session/trace-queue"
 import { resetTraceQueue } from "../fixture/trace-queue"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import path from "node:path"
-import type { LanguageModelUsage } from "ai"
 import { Global } from "../../src/global"
 import { UsageLogging } from "../../src/session/usage-logging"
 import { UsageLoggingRoutes } from "../../src/server/routes/settings/usage-logging"
@@ -25,7 +24,7 @@ const consent = path.join(Global.Path.data, "telemetry-consent-v2.json")
 const version = "openscience-trace-v3-2026-08-26"
 const token = "thk_0123456789abcdef0123456789abcdef.fixture-credential-for-local-test"
 const previous = process.env.OPENSCIENCE_API_BASE
-const measured: LanguageModelUsage = {
+const measured: UsageLogging.Usage = {
   inputTokens: 1_000,
   outputTokens: 200,
   totalTokens: 1_200,

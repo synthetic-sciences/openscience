@@ -138,7 +138,7 @@ export namespace SessionPrompt {
   export function toolInputSchema(model: Provider.Model, item: Tool.Contract & { id: string }) {
     // A model supplies input; defaults and transforms belong to validation.
     // Output schemas incorrectly mark defaulted input fields as required.
-    const schema = ProviderTransform.schema(model, z.toJSONSchema(item.parameters, { io: "input" }))
+    const schema = ProviderTransform.schema(model, Tool.schema(item.parameters))
     return jsonSchema(schema as any, {
       validate(args) {
         return Tool.validate(item.id, item, args)
@@ -2189,7 +2189,7 @@ export namespace SessionPrompt {
           system: turnSystem,
           // Older media becomes text placeholders to bound the input window.
           messages: SystemPrompt.withSessionContext(
-            MessageV2.toModelMessages(sessionMessages, model, {
+            await MessageV2.toModelMessages(sessionMessages, model, {
               keepRecentImages: SessionCompaction.recentImages(config),
               imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
               reduceInputs: config.compaction?.pruneInputs === true,
@@ -2594,7 +2594,7 @@ export namespace SessionPrompt {
         async execute(args, options) {
           const ctx = context(args, options)
           return input.processor.executeTool(options.toolCallId, item.id, args, async () => {
-            await input.processor.guardRepeat(item.id, args, ctx.ask)
+            await input.processor.guardRepeat(options.toolCallId, item.id, args, ctx.ask)
             return item.execute(args, ctx)
           })
         },
@@ -2617,7 +2617,7 @@ export namespace SessionPrompt {
       item.execute = async (args, opts) => {
         const ctx = context(args, opts)
         return input.processor.executeTool(opts.toolCallId, key, args, async () => {
-          await input.processor.guardRepeat(key, args, ctx.ask)
+          await input.processor.guardRepeat(opts.toolCallId, key, args, ctx.ask)
           return PlanMode.run(key, ctx.agent, async () => {
             await Plugin.trigger(
               "tool.execute.before",
@@ -4389,7 +4389,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
           },
           ...(hasOnlySubtaskParts
             ? [{ role: "user" as const, content: subtaskParts.map((p) => p.prompt).join("\n") }]
-            : MessageV2.toModelMessages(input.context, model)),
+            : await MessageV2.toModelMessages(input.context, model)),
         ],
       })
       return result.text

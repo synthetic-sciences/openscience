@@ -1,27 +1,19 @@
 import { defineConfig } from "vite"
 import solidPlugin from "vite-plugin-solid"
-import { iconsSpritesheet } from "vite-plugin-icons-spritesheet"
 import fs from "fs"
+import { iconSprites } from "./script/icon-sprites"
 
 export default defineConfig({
   plugins: [
     solidPlugin(),
     providerIconsPlugin(),
-    iconsSpritesheet([
-      {
-        withTypes: true,
-        inputDir: "src/assets/icons/file-types",
-        outputDir: "src/components/file-icons",
-        formatter: "prettier",
-      },
-      {
-        withTypes: true,
-        inputDir: "src/assets/icons/provider",
-        outputDir: "src/components/provider-icons",
-        formatter: "prettier",
-        iconNameTransformer: (iconName) => iconName,
-      },
-    ]),
+    iconSprites("src/assets/icons/file-types", "src/components/file-icons", (name) =>
+      name
+        .split("-")
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(""),
+    ),
+    iconSprites("src/assets/icons/provider", "src/components/provider-icons", (name) => name),
   ],
   server: { port: 3001 },
   build: {

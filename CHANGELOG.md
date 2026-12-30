@@ -23,6 +23,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Experimental, off by default: a main agent and its workers can send messages to each other while they work. Each direction (main agent to subagents, subagents to main agent, between subagents) has its own switch in **Settings → Subagents** and its own field in `experimental.agent_messages`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.
 
+- Local tools wait for the model provider to finish its reply safely before starting. If the reply stalls or you press Stop before that point, pending calls are marked as unstarted. Stop still cancels a running tool.
+- A tool call no longer runs when the provider ends its reply without a known finish reason, because a lost connection looks the same. The turn stops with an explanation. A tool call in a reply that was cut off at the output limit, or that the provider ended with an error, does not run either. For a custom provider that never sends a finish reason, set `requireStreamCompletion` to `false` in its options.
 - On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
 
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.

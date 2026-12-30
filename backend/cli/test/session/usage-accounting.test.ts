@@ -52,6 +52,21 @@ describe("Session.getUsage cost/token accounting", () => {
     })
   }
 
+  test("SDK 6 preserves detailed usage and a provider total that includes separate reasoning", () => {
+    const result = Session.getUsage({
+      model: model(),
+      usage: {
+        inputTokens: 1000,
+        outputTokens: 500,
+        totalTokens: 1500,
+        raw: { totalTokens: 1600 },
+        inputTokenDetails: { noCacheTokens: 700, cacheReadTokens: 200, cacheWriteTokens: 100 },
+        outputTokenDetails: { textTokens: 500, reasoningTokens: 100 },
+      },
+    })
+    expect(result.tokens).toEqual({ input: 700, output: 600, reasoning: 100, cache: { read: 200, write: 100 } })
+  })
+
   test("a route that bills reasoning outside output folds it back in", () => {
     // `@ai-sdk/google` maps outputTokens to candidatesTokenCount, reasoning to
     // thoughtsTokenCount and totalTokens to Gemini's own totalTokenCount, which
