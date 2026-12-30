@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
+
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
 
 - The JSON output of `openscience run` has the events `job_started`, with the process ID, and `job_ended` for compute jobs on this computer. A program that started the run can see that a silent run still has a working job.

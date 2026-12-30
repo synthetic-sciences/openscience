@@ -1857,10 +1857,11 @@ export namespace ComputeJobs {
         const folders = job.capability_execution ? [] : RunPaths.folders()
         const value = quote([...folders, base].join(path.delimiter))
         // Native Windows PATH uses semicolons and drive letters. Git Bash's
-        // login shell needs its POSIX spelling after startup resets PATH.
+        // login shell needs its POSIX spelling after startup resets PATH. The
+        // shell's own folders stay, at the end: sleep, ls and grep are there.
         const restore =
           process.platform === "win32"
-            ? `PATH=$(cygpath -up ${value}) || exit $?; export PATH; `
+            ? `PATH=$(cygpath -up ${value}):$PATH || exit $?; export PATH; `
             : `export PATH=${value}; `
         return ["-lc", `${runtime ? `${restore}export PYTHONPATH=${quote(runtime.env.PYTHONPATH)}; ` : ""}${wrapped}`]
       },
