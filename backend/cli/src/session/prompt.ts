@@ -3579,6 +3579,20 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
     command: z.string(),
   })
   export type ShellInput = z.infer<typeof ShellInput>
+  /** Give the session up after a direct shell command. A message sent during the
+   * command starts its turn now; after Stop the session is already given up,
+   * and the message stays as it is. */
+  function finishShell(sessionID: string, abort: AbortSignal) {
+    const active = state()[sessionID]
+    const waiting = active?.abort.signal === abort && active.asked ? active.callbacks.splice(0) : []
+    cancel(sessionID, abort, completed)
+    if (!waiting.length) return
+    void detached(() => own(sessionID, active.asked)).then(
+      (item) => waiting.forEach((caller) => caller.resolve(item)),
+      () => waiting.forEach((caller) => caller.reject()),
+    )
+  }
+
   export async function shell(input: ShellInput) {
     const session = await Session.get(input.sessionID)
     Session.assertRunPaths(session)
@@ -3592,7 +3606,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
     if (!abort) {
       throw new Session.BusyError(input.sessionID)
     }
-    using _ = defer(() => cancel(input.sessionID, abort, completed))
+    using _ = defer(() => finishShell(input.sessionID, abort))
 
     if (session.revert) {
       await SessionRevert.cleanup(session)

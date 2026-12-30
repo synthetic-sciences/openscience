@@ -213,6 +213,40 @@ test("Stop does not start a message that waited", async () => {
   })
 }, 20_000)
 
+test.each([
+  ["ends", false],
+  ["is stopped", true],
+] as const)(
+  "a message sent during a direct shell command: the command %s",
+  async (_, stopped) => {
+    using fake = provider(() => answer("Second answer"))
+    await using tmp = await tmpdir({ git: true, config: fake.config })
+    await Instance.provide({
+      directory: tmp.path,
+      init,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        const shell = SessionPrompt.shell({ sessionID: session.id, agent: "research", model, command: "sleep 1.5" })
+        await until("the command", () => SessionPrompt.activeCount() === 1)
+        const second = send(session.id, "Second question.").then(
+          () => "answered",
+          () => "stopped",
+        )
+        await saved(session.id, "Second question.")
+        // Let the sender reach the queue behind the command.
+        await Bun.sleep(200)
+        if (stopped) SessionPrompt.cancel(session.id)
+        await shell
+        expect(await second).toBe(stopped ? "stopped" : "answered")
+        const { replies } = await turn(session.id, "Second question.")
+        expect(replies.map((reply) => reply.info.finish)).toEqual(stopped ? [] : ["stop"])
+        expect(SessionPrompt.activeCount()).toBe(0)
+      },
+    })
+  },
+  20_000,
+)
+
 test("Stop ends a running acceptance check", async () => {
   using fake = provider(() => answer("Done."))
   await using tmp = await tmpdir({ git: true, config: fake.config })
