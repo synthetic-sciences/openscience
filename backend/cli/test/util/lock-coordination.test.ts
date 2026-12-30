@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { LockCoordination } from "../../src/util/lock-coordination"
 import { tmpdir } from "../fixture/fixture"
+import { asPlatform } from "../fixture/platform"
 
 test("marker creation survives concurrent empty-sidecar cleanup", async () => {
   await using tmp = await tmpdir()
@@ -108,6 +109,24 @@ for (const permanent of [false, true]) {
     },
   )
 }
+
+test("recovers when Windows reports a marker folder that is being deleted as not a directory", async () => {
+  await using tmp = await tmpdir()
+  const lock = path.join(tmp.path, "deleting.lock")
+  const directory = LockCoordination.directory(lock, "intent")
+  const original = fs.mkdir
+  let attempts = 0
+  using _platform = asPlatform("win32")
+  using _failure = spyOn(fs, "mkdir").mockImplementation((async (file, options) => {
+    if (String(file) === directory && ++attempts === 1)
+      throw Object.assign(new Error("Marker folder is being deleted"), { code: "ENOTDIR" })
+    return original(file, options)
+  }) as typeof fs.mkdir)
+
+  await using marker = await LockCoordination.intent(lock, 30_000)
+  expect(attempts).toBe(2)
+  void marker
+})
 
 test.skipIf(process.platform === "win32")("permission denial on other platforms is not retried", async () => {
   await using tmp = await tmpdir()

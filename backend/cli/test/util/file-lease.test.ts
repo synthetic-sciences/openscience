@@ -1,10 +1,11 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { DataRoot } from "../../src/global/data-root"
 import { DataRootBarrier } from "../../src/global/data-root-barrier"
 import { FileLease } from "../../src/util/file-lease"
 import { tmpdir } from "../fixture/fixture"
+import { asPlatform } from "../fixture/platform"
 
 async function waitForFile(filepath: string) {
   const deadline = Date.now() + 2_000
@@ -176,3 +177,64 @@ test("disposing a lease keeps its lock published until the active callback settl
     await peer?.[Symbol.asyncDispose]()
   }
 })
+
+// Windows refuses to open a lock file that is still being deleted (#1240).
+function denyOpen(filepath: string, times: number) {
+  const original = fs.open
+  const seen = { attempts: 0 }
+  const mock = spyOn(fs, "open").mockImplementation(async (file, flags, mode) => {
+    if (path.basename(String(file)) === path.basename(filepath) && ++seen.attempts <= times)
+      throw Object.assign(new Error("Lock file is being deleted"), { code: "EPERM" })
+    return original(file, flags, mode)
+  })
+  return { seen, [Symbol.dispose]: () => mock.mockRestore() }
+}
+
+test("a lock file that Windows is still deleting is waited for", async () => {
+  await using tmp = await tmpdir()
+  const filepath = path.join(tmp.path, "deleting.lock")
+  using _platform = asPlatform("win32")
+  using denied = denyOpen(filepath, 2)
+
+  await using lease = await FileLease.acquire(filepath)
+  expect(denied.seen.attempts).toBe(3)
+  void lease
+})
+
+test("a lock file that Windows never releases still fails within the timeout", async () => {
+  await using tmp = await tmpdir()
+  const filepath = path.join(tmp.path, "denied.lock")
+  using _platform = asPlatform("win32")
+  using _denied = denyOpen(filepath, Infinity)
+
+  await expect(FileLease.acquire(filepath, 75)).rejects.toThrow("Timed out waiting")
+})
+
+test("a denied lock file fails at once on other platforms", async () => {
+  await using tmp = await tmpdir()
+  const filepath = path.join(tmp.path, "denied.lock")
+  using _platform = asPlatform("linux")
+  using denied = denyOpen(filepath, Infinity)
+
+  await expect(FileLease.acquire(filepath)).rejects.toMatchObject({ code: "EPERM" })
+  expect(denied.seen.attempts).toBe(1)
+})
+
+test("handlers that compete for one lease all get it", async () => {
+  await using tmp = await tmpdir()
+  const filepath = path.join(tmp.path, "shared.lock")
+  const active = { count: 0, runs: 0 }
+  for (let round = 0; round < 40; round++) {
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        await using lease = await FileLease.acquire(filepath)
+        expect(++active.count).toBe(1)
+        await Bun.sleep(0)
+        active.count--
+        active.runs++
+        void lease
+      }),
+    )
+  }
+  expect(active.runs).toBe(160)
+}, 60_000)

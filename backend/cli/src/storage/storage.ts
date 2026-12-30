@@ -327,7 +327,7 @@ export namespace Storage {
         await using intent = await LockCoordination.intent(lockfile, 30_000)
         if (await intent.blocked()) return { status: "blocked" as const }
         const handle = await fs.open(lockfile, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "EEXIST") return
+          if (LockCoordination.occupied(error)) return
           throw error
         })
         if (handle) return { status: "acquired" as const, handle }

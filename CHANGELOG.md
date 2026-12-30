@@ -10,6 +10,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Local tools wait for the model provider to finish its reply safely before starting. If the reply stalls or you press Stop before that point, pending calls are marked as unstarted. Stop still cancels a running tool.
 - A tool call no longer runs when the provider ends its reply without a known finish reason, because a lost connection looks the same. The turn stops with an explanation. A tool call in a reply that was cut off at the output limit, or that the provider ended with an error, does not run either. For a custom provider that never sends a finish reason, set `requireStreamCompletion` to `false` in its options.
+- On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.
 - Security: the bundled skills no longer give `pip`, `conda` or `npm` commands that install packages by name, apart from a few deployment examples and pinned tool setups. Some of those names did not exist on PyPI, or belonged to someone else, so anyone could have registered one and had the agent install it. The skills and the agent's own instructions now tell it to confirm a package's official name first.
 
