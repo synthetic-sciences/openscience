@@ -304,7 +304,7 @@ test("the rehearsal builds and packs on one runner, keeps both immutable caches,
   expect(parsed.jobs["test-source"]).toBeUndefined()
   expect(parsed.jobs["prepare-npm"]).toBeUndefined()
   expect(parsed.jobs.version.needs).toBeUndefined()
-  expect(parsed.jobs["build-cli"].needs).toBe("version")
+  expect(parsed.jobs["build-cli"].needs).toEqual(["version", "wxc-exec"])
   expect(parsed.jobs["npm-preflight"].needs).toEqual(["version", "build-cli"])
   // Every gate job installs the packed candidate from this run's artifact
   // through the localhost registry; none waits on npm.
