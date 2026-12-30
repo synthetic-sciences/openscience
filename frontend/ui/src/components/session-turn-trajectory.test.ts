@@ -427,7 +427,7 @@ describe("a permission request that no tool call owns", () => {
     await settle()
     expect(host.querySelectorAll(card)).toHaveLength(1)
     const shown = host.querySelector(card)!
-    expect(shown.textContent).toContain("sh check.sh")
+    expect(shown.textContent?.split("sh check.sh")).toHaveLength(2)
     shown.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
       if (/allow once/i.test(button.textContent ?? "")) button.click()
     })

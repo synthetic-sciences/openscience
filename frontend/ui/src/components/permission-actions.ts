@@ -659,6 +659,8 @@ function button(
 export function PermissionActions(props: {
   respond: (response: PermissionReply, patterns?: string[]) => void
   metadata?: Metadata
+  /** The whole command already shows above the card. */
+  commandShown?: boolean
 }) {
   const i18n = useI18n()
   const model = describeRequest(props.metadata, {
@@ -784,7 +786,7 @@ export function PermissionActions(props: {
       ),
     )
     append(copy, el("strong", { "data-slot": "request-title", title: model.title }, model.title))
-    if (model.subline) {
+    if (model.subline && !(props.commandShown && props.metadata?.shell?.command)) {
       const subline = el("span", { "data-slot": "request-subline", title: model.subline })
       const range = model.highlight
       if (range) {

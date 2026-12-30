@@ -2487,7 +2487,7 @@ export function PermissionPrompt(props: { request: PermissionRequest }) {
           </pre>
         </div>
       </div>
-      <PermissionActions respond={respond} metadata={props.request.metadata} />
+      <PermissionActions respond={respond} metadata={props.request.metadata} commandShown />
     </div>
   )
 }
