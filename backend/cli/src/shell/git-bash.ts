@@ -54,8 +54,8 @@ export namespace GitBash {
     const known = tried.get(key)
     if (known !== undefined) return known
     const result = Mxc.succeeds(program, [bash, "-c", '[ "$( (echo a; echo b) | tail -n 1 )" = b ]'], [root(bash)])
-    tried.set(key, result)
-    return result
+    if (result !== undefined) tried.set(key, result)
+    return result === true
   }
 
   /** The first bash that works in the sandbox. */

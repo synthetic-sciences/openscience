@@ -186,11 +186,12 @@ export namespace Mxc {
 
   /** Whether MXC works here. An old Windows cannot run it. */
   export function works(program: string): boolean {
-    return succeeds(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"])
+    return succeeds(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"]) === true
   }
 
-  /** Whether a command that changes nothing succeeds in the sandbox. */
-  export function succeeds(program: string, argv: string[], readable: string[] = []): boolean {
+  /** Whether a command that changes nothing succeeds in the sandbox. Undefined
+   * when it did not end: the first start of new programs can be slow. */
+  export function succeeds(program: string, argv: string[], readable: string[] = []): boolean | undefined {
     const temporary = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "openscience-mxc-"))
     try {
       const launch: Launch = {
@@ -202,16 +203,15 @@ export namespace Mxc {
           hidden: [],
           readOnly: [],
           writable: [],
-          readable: [...system(), ...readable],
+          readable: [...system(), ...readable.map((folder) => fs.realpathSync.native(folder))],
           temporary,
           network: false,
         },
       }
       const file = path.join(temporary, "request.json")
       fs.writeFileSync(file, JSON.stringify(request(launch, temporary, process.env)), { flag: "wx", mode: 0o600 })
-      return (
-        spawnSync(program, ["--config", file], { stdio: "ignore", timeout: 10_000, windowsHide: true }).status === 0
-      )
+      const result = spawnSync(program, ["--config", file], { stdio: "ignore", timeout: 30_000, windowsHide: true })
+      return result.status === null ? undefined : result.status === 0
     } catch {
       return false
     } finally {
