@@ -10,6 +10,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - On Windows 11 (version 24H2 or later, with current updates), the agent's commands, notebooks, searches, local compute jobs and local connectors now run in a sandbox, as on macOS and Linux. They reach only the project and the folders you allow, and have no network until you approve it. The options `--sandbox-*` and `--deny` of `openscience run` and **Only listed hosts** work there too. Commands need a Git Bash that works in the sandbox, and Git for Windows before 2.98 does not: run `openscience sandbox setup` once, or choose **Set up** in **Customize → Sandbox**. SECURITY.md lists the known limits.
 
+- **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.

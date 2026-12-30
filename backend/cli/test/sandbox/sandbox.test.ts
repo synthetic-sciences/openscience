@@ -1073,3 +1073,18 @@ describe("Sandbox native isolation", () => {
     }
   })
 })
+
+test.skipIf(process.platform === "win32")("variables that load code stay with the program, not its launcher", () => {
+  for (const enabled of [true, false]) {
+    const wrapped = Sandbox.wrapArgv({
+      file: "/bin/echo",
+      args: ["x"],
+      workspace: [os.tmpdir()],
+      options: { enabled, network: "deny", onUnavailable: "allow" },
+      environment: { BUN_BE_BUN: "1", LD_PRELOAD: "/p.so", DYLD_INSERT_LIBRARIES: "/p", PLAIN: "value" },
+    })
+    Sandbox.cleanup(wrapped)
+    expect(wrapped.environment).toEqual({ PLAIN: "value" })
+    expect(wrapped.args.join(" ")).toEndWith("BUN_BE_BUN=1 LD_PRELOAD=/p.so DYLD_INSERT_LIBRARIES=/p /bin/echo x")
+  }
+})

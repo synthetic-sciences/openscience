@@ -112,6 +112,7 @@ export namespace Format {
         readable: [Instance.directory, Instance.worktree],
         unreadable: OpenScience.kernelSensitivePaths(),
         options,
+        environment: item.environment,
       })
       const wrapped = await CommandRuntime.wrap({
         file: sandbox.file,
@@ -121,7 +122,7 @@ export namespace Format {
         try {
           return spawn(wrapped.file, wrapped.args, {
             cwd: Instance.directory,
-            env: { ...OpenScience.kernelEnv(process.env), ...item.environment },
+            env: { ...OpenScience.kernelEnv(process.env), ...sandbox.environment },
             stdio: "ignore",
             detached: process.platform !== "win32",
           })

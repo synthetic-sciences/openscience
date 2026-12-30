@@ -16,7 +16,7 @@ import { SafeFileIO } from "@/file/safe-io"
 import { Mxc } from "./mxc"
 import { RunPaths } from "./run-paths"
 import { HostPrograms } from "@/process/host-programs"
-import { selfArgs } from "@/process/source-runtime"
+import { isSourceRuntime, selfArgs } from "@/process/source-runtime"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -140,6 +140,8 @@ export namespace Sandbox {
     /** Unique owner-only host temp directory granted only to this process. */
     temporary?: string
     warning?: string
+    /** What of the given `environment` the caller sets for {@link file}. */
+    environment: Record<string, string | undefined>
   }
 
   export class UnavailableError extends Error {
@@ -1451,6 +1453,29 @@ exec "$@"`
     }
   }
 
+  /** Variables that make a program load or run other code when it starts. */
+  const LOADER = /^(LD_|DYLD_|BUN_|GCONV_PATH$|GLIBC_TUNABLES$)/i
+  export const BUN_ARG = "__openscience_bun__"
+
+  /** Keep such variables from the programs that start `argv`: those run outside
+   * the sandbox, and a project can choose the values. `argv` itself gets them. */
+  function withLoaderEnvironment(argv: string[], given: Record<string, string | undefined> = {}) {
+    const held = Object.entries(given).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && LOADER.test(entry[0]) && process.env[entry[0]] !== entry[1],
+    )
+    const environment = Object.fromEntries(
+      Object.entries(given).filter(([name]) => !held.some(([other]) => other === name)),
+    )
+    if (!held.length) return { argv, environment }
+    if (process.platform !== "win32")
+      return { argv: ["/usr/bin/env", ...held.map(([name, value]) => `${name}=${value}`), ...argv], environment }
+    // Windows has no `env` program. Only OpenScience as Bun matters there.
+    const bun = held.some(([name]) => name.toUpperCase() === "BUN_BE_BUN")
+    if (!bun || argv[0] !== process.execPath || isSourceRuntime()) return { argv, environment }
+    return { argv: [argv[0], BUN_ARG, ...argv.slice(1)], environment }
+  }
+
   /**
    * Wrap a raw argv (program + args, no shell) — used by the notebook/R kernels
    * which spawn an interpreter directly. When the sandbox is off or unavailable
@@ -1477,12 +1502,17 @@ exec "$@"`
     escalateNetwork?: boolean
     /** A command, kernel or job of the agent: it gets --sandbox-env and --sandbox-path. */
     agent?: boolean
+    /** Variables for this process that a project or a tool sets. */
+    environment?: Record<string, string | undefined>
   }): Wrapped {
     const { backend: b, warning } = decide(input.options)
+    const load = (file: string, args: string[]) => withLoaderEnvironment([file, ...args], input.environment)
     if (b === "none" && !input.runtime) {
+      const { argv, environment } = load(input.file, typeof input.args === "function" ? input.args() : input.args)
       return {
-        file: input.file,
-        args: typeof input.args === "function" ? input.args() : input.args,
+        file: argv[0]!,
+        args: argv.slice(1),
+        environment,
         sandboxed: false,
         backend: "none",
         warning,
@@ -1492,8 +1522,20 @@ exec "$@"`
     try {
       const selectedPath = runtimePath(temporary, input.runtime)
       const args = typeof input.args === "function" ? input.args(selectedPath) : input.args
-      if (b === "none") return { file: input.file, args, temporary, sandboxed: false, backend: "none", warning }
+      if (b === "none") {
+        const { argv, environment } = load(input.file, args)
+        return {
+          file: argv[0]!,
+          args: argv.slice(1),
+          environment,
+          temporary,
+          sandboxed: false,
+          backend: "none",
+          warning,
+        }
+      }
       const start = program(input.file)
+      const { argv, environment } = load(start.file, args)
       const policy = buildPolicy({
         workspace: input.workspace,
         temporary,
@@ -1505,14 +1547,14 @@ exec "$@"`
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = launchSpec([start.file, ...args], policy, {
+      const s = launchSpec(argv, policy, {
         temporary,
         runtimePath: selectedPath,
         agent: input.agent,
         approved: input.escalateNetwork,
       })
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
-      return { file: s.file, args: s.args, sandboxed: true, backend: b, temporary, warning }
+      return { file: s.file, args: s.args, environment, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
       cleanup({ temporary })
       throw error

@@ -562,14 +562,9 @@ export namespace MCP {
     return typeof entry === "object" && entry !== null && "type" in entry
   }
 
-  export function localEnv(
-    base: Record<string, string>,
-    command: string,
-    environment?: Record<string, string>,
-  ): Record<string, string> {
+  export function localEnv(base: Record<string, string>, environment?: Record<string, string>): Record<string, string> {
     return OpenScience.filterControlPlaneEnv({
       ...base,
-      ...(command === "openscience" ? { BUN_BE_BUN: "1" } : {}),
       ...environment,
     })
   }
@@ -952,6 +947,7 @@ export namespace MCP {
                 readable: localReadRoots(args, cwd),
                 unreadable: OpenScience.kernelSensitivePaths(),
                 options,
+                environment: localEnv(base, mcp.environment),
               })
               const result = await (async () => {
                 const ready = path.join(os.tmpdir(), `openscience-mcp-group-${process.pid}-${crypto.randomUUID()}`)
@@ -971,7 +967,7 @@ export namespace MCP {
                   command: launcher.command,
                   args: launcher.args,
                   cwd,
-                  env: localEnv(base, sandbox.file, mcp.environment),
+                  env: sandbox.environment as Record<string, string>,
                 })
                 transport.stderr?.on("data", (chunk: Buffer) => {
                   log.info(`mcp stderr: ${OpenScience.redactSecrets(chunk.toString())}`, { key })
