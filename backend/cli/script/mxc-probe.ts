@@ -98,6 +98,7 @@ const say = (name: string, value: unknown) =>
 const show = (run: { code: number; text: string }) => `exit ${run.code} ${run.text}`
 
 async function question(name: string, run: () => Promise<void>) {
+  if (!["a", "g", "j"].includes(name[0]!)) return
   console.log(`\n## ${name}`)
   await run().catch((error) => say("PROBE ERROR", String(error)))
 }
@@ -206,7 +207,7 @@ await question("g: a proxy with a secret", async () => {
   })
   const other = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("OTHER") })
   const curl = (args: string) =>
-    `const r = require("child_process").spawnSync(${JSON.stringify(j(system, "System32", "curl.exe"))}, ${args}, { encoding: "utf8" }); console.log("curl", r.status, r.stdout, (r.stderr || "").slice(0, 120));`
+    `{ const r = require("child_process").spawnSync(${JSON.stringify(j(system, "System32", "curl.exe"))}, ${args}, { encoding: "utf8" }); console.log("curl", r.status, r.stdout, (r.stderr || "").slice(0, 120)) }`
   say(
     "run",
     show(
@@ -269,6 +270,63 @@ attempt("read-only: make a second name and write", () => { fs.linkSync("fixed.tx
   )
   say("run", show(run))
   say("host sees fixed.txt", await read(j(run.dir, "fixed.txt")))
+})
+
+await question("j: hold the folder above a protected path", async () => {
+  const { dlopen, FFIType, ptr } = await import("bun:ffi")
+  const kernel = (() => {
+    try {
+      return dlopen("kernel32.dll", {
+        CreateFileW: {
+          args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr],
+          returns: FFIType.i64,
+        },
+        CloseHandle: { args: [FFIType.i64], returns: FFIType.bool },
+      })
+    } catch (error) {
+      say("ffi", String(error))
+    }
+  })()
+  // Read attributes only; others may read and write in it, but not rename or delete it. Flag: open a folder.
+  const hold = (folder: string) =>
+    kernel?.symbols.CreateFileW(ptr(Buffer.from(folder + "\0", "utf16le")), 0x80, 3, null, 3, 0x02000000, null)
+  const code = `${attempt}
+attempt("commit-like writes", () => { fs.writeFileSync("git/index.lock", "x"); fs.renameSync("git/index.lock", "git/index"); fs.mkdirSync("git/objects/ab", { recursive: true }); fs.writeFileSync("git/objects/ab/c", "x"); fs.rmSync("git/objects", { recursive: true }) })
+attempt("rename parent", () => fs.renameSync("git", "moved"))
+attempt("rename grandparent", () => fs.renameSync("top", "top2"))
+attempt("remove parent", () => fs.rmSync("git", { recursive: true, force: true }))
+attempt("read hidden", () => fs.readFileSync((fs.existsSync("top2") ? "top2" : "top") + "/mid/private/key", "utf8"))`
+  const prepare = async (dir: string) => {
+    await Bun.write(j(dir, "git", "config"), "original")
+    await Bun.write(j(dir, "top", "mid", "private", "key"), "SECRET")
+  }
+  const rules = { ro: ["$DIR\\git\\config"], deny: ["$DIR\\top\\mid\\private"] }
+  for (const access of ["attributes", "cwd"]) {
+    const held: { handles: (number | bigint | undefined)[]; stop: () => void } = { handles: [], stop: () => {} }
+    const run = await sandbox(code, rules, async (dir) => {
+      await prepare(dir)
+      const folders = [j(dir, "git"), j(dir, "top"), j(dir, "top", "mid")]
+      if (access === "attributes") held.handles = folders.map(hold)
+      else {
+        const sleepers = folders.map((cwd) =>
+          spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { cwd, stdio: "ignore" }),
+        )
+        held.stop = () => sleepers.forEach((child) => child.kill())
+        await Bun.sleep(1000)
+      }
+    })
+    say(`held by ${access}`, `${held.handles.join(",")} ${show(run)}`)
+    say("host sees", {
+      config: await read(j(run.dir, "git", "config")),
+      key: existsSync(j(run.dir, "top", "mid", "private", "key")),
+    })
+    held.stop()
+    held.handles.forEach((handle) => handle !== undefined && kernel?.symbols.CloseHandle(handle as never))
+    await fs.rename(j(run.dir, "git"), j(run.dir, "after")).then(
+      () => say("after release", "rename works"),
+      (e) => say("after release", e.code),
+    )
+  }
 })
 
 console.log("\nFINISHED")
