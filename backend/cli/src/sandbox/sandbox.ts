@@ -735,12 +735,14 @@ exec "$@"`
       return has(root, "library", "base") ? [root] : []
     }
     // A virtual environment names its Python in a file. A command can change
-    // that file, so only a folder that has a Python counts.
+    // that file, so only a folder that has a Python counts, and never a network
+    // path: only looking at one sends the user's login to that server.
     try {
       const settings = fs.readFileSync(path.join(path.dirname(folder), "pyvenv.cfg"), "utf8")
       const home = settings.match(/^home\s*=\s*(.+?)\s*$/m)?.[1]
-      if (!home || !path.isAbsolute(home) || !has(home, "python.exe")) return []
-      return [home, fs.realpathSync.native(home)]
+      if (!home || !/^([a-z]:)?[\\/](?![\\/])/i.test(home)) return []
+      const real = fs.realpathSync.native(home)
+      return has(real, "python.exe") ? [home, real] : []
     } catch {
       return []
     }

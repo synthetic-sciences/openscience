@@ -179,8 +179,10 @@ describe("programs installed for one user", () => {
     await Bun.write(settings, `home = ${path.join(root, "Python312")}\r\nversion = 3.12\r\n`)
     expect(found("venv/Scripts")).toEqual([path.join(root, "Python312")])
     // A command can write this file, so it cannot open just any folder.
-    await Bun.write(settings, `home = ${path.join(root, "Documents")}\n`)
-    expect(found("venv/Scripts")).toEqual([])
+    for (const home of [path.join(root, "Documents"), `/${path.join(root, "Python312")}`, "\\\\server\\share"]) {
+      await Bun.write(settings, `home = ${home}\n`)
+      expect(found("venv/Scripts")).toEqual([])
+    }
     await fs.rm(root, { recursive: true, force: true })
   })
 })
