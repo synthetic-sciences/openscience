@@ -9,6 +9,9 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 ## Unreleased
 
 - A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
+- A message sent through the API while a direct shell command runs is now answered when the command ends.
+- When a check that your request asked for needs your approval after the answer is finished, the conversation now shows the card to allow or deny it.
+- The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.

@@ -25,6 +25,7 @@ import {
   ToolPart,
   UserMessage,
   Todo,
+  PermissionRequest,
   QuestionRequest,
   QuestionAnswer,
   QuestionInfo,
@@ -2453,6 +2454,29 @@ ToolRegistry.register({
 })
 
 // --- End Colab Plugin Tool Renderers ---
+
+/** The card for a permission request that no tool call in the transcript owns,
+ * such as the check that runs after a finished answer. */
+export function PermissionPrompt(props: { request: PermissionRequest }) {
+  const data = useData()
+  const respond = (response: PermissionReply, patterns?: string[]) =>
+    data.respondToPermission?.({
+      sessionID: props.request.sessionID,
+      permissionID: props.request.id,
+      response,
+      patterns,
+    })
+  return (
+    <div
+      data-component="tool-part-wrapper"
+      data-permission="true"
+      data-session-id={props.request.sessionID}
+      data-request-permission={props.request.permission}
+    >
+      <PermissionActions respond={respond} metadata={props.request.metadata} />
+    </div>
+  )
+}
 
 export function QuestionPrompt(props: { request: QuestionRequest }) {
   const data = useData()
