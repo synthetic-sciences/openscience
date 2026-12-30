@@ -722,6 +722,30 @@ exec "$@"`
 
   /** Read-only roots needed to launch common local research runtimes. These
    * are installation/code roots, never the user's home directory as a whole. */
+  /** What the programs in a folder also read, when they are installed for one
+   * user: outside `Program Files`, the sandbox does not open it by itself. */
+  export function windowsInstallation(folder: string): string[] {
+    const has = (...parts: string[]) => fs.existsSync(path.join(...parts))
+    if (has(folder, "git.exe")) {
+      const root = GitBash.root(path.join(folder, "git.exe"))
+      return has(root, "usr", "bin") ? [root] : []
+    }
+    if (has(folder, "Rscript.exe")) {
+      const root = path.dirname(/^(x64|i386)$/i.test(path.basename(folder)) ? path.dirname(folder) : folder)
+      return has(root, "library", "base") ? [root] : []
+    }
+    // A virtual environment names its Python in a file. A command can change
+    // that file, so only a folder that has a Python counts.
+    try {
+      const settings = fs.readFileSync(path.join(path.dirname(folder), "pyvenv.cfg"), "utf8")
+      const home = settings.match(/^home\s*=\s*(.+?)\s*$/m)?.[1]
+      if (!home || !path.isAbsolute(home) || !has(home, "python.exe")) return []
+      return [home, fs.realpathSync.native(home)]
+    } catch {
+      return []
+    }
+  }
+
   function runtimeReadRoots(entrypoints: string[]): string[] {
     const roots = new Set<string>()
     const add = (value?: string | null) => {
@@ -774,7 +798,9 @@ exec "$@"`
     }
     for (const value of HostPrograms.userPath().split(path.delimiter)) {
       add(value)
-      if (path.isAbsolute(value)) installation(value)
+      if (!path.isAbsolute(value)) continue
+      installation(value)
+      if (process.platform === "win32") windowsInstallation(value).forEach(add)
     }
     for (const value of [
       "/opt/homebrew",
@@ -791,6 +817,7 @@ exec "$@"`
       const located = path.isAbsolute(entrypoint) ? entrypoint : Bun.which(entrypoint)
       if (!located) continue
       add(path.dirname(located))
+      if (process.platform === "win32") windowsInstallation(path.dirname(located)).forEach(add)
       try {
         const real = fs.realpathSync.native(located)
         add(path.dirname(real))

@@ -208,7 +208,9 @@ export namespace Mxc {
 
   /** Whether MXC works here. An old Windows cannot run it. */
   export function works(program: string): boolean {
-    return succeeds(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"]) === true
+    const attempt = () => succeeds(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"])
+    // The answer is kept, so a slow first start gets a second attempt.
+    return (attempt() ?? attempt()) === true
   }
 
   /** Whether a command that changes nothing succeeds in the sandbox. Undefined
@@ -312,6 +314,8 @@ export namespace Mxc {
       })
     } finally {
       held.release()
+      // It holds the environment, which can have secrets.
+      fs.rmSync(target, { force: true })
     }
   }
 }

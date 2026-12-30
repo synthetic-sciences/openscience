@@ -37,10 +37,10 @@ export namespace GitBash {
     return fs.existsSync(path.join(home(), READY)) ? shellOf(home()) : undefined
   }
 
-  /** The installation of a bash: its programs and libraries are beside it. */
-  export function root(bash: string) {
-    const parent = path.dirname(path.dirname(bash))
-    return path.basename(parent).toLowerCase() === "usr" ? path.dirname(parent) : parent
+  /** The installation of a bash or a git: its programs and libraries are beside it. */
+  export function root(file: string) {
+    const parent = path.dirname(path.dirname(file))
+    return /^(usr|mingw64|clangarm64)$/i.test(path.basename(parent)) ? path.dirname(parent) : parent
   }
 
   const tried = new Map<string, boolean>()

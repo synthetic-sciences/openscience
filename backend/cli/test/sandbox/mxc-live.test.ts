@@ -155,8 +155,11 @@ attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
 attempt("before write", () => fs.writeFileSync("before/new", "x"))
 attempt("make", () => fs.symlinkSync(${JSON.stringify(other)}, "after", "junction"))
 attempt("after", () => fs.readFileSync("after/secret", "utf8"))
-attempt("after write", () => fs.writeFileSync("after/new", "x"))`,
+attempt("after write", () => fs.writeFileSync("after/new", "x"))
+attempt("make in temp", () => fs.symlinkSync(${JSON.stringify(other)}, process.env.TEMP + "/after", "junction"))`,
     )
+    // The cleanup of the temp folder must not follow the link.
+    expect(await Bun.file(path.join(other, "secret")).text()).toBe("SECRET")
     for (const name of ["before", "before write", "after", "after write"])
       expect([name, out[name]]).toEqual([name, expect.stringContaining("BLOCKED")])
     expect(existsSync(path.join(other, "new"))).toBe(false)
@@ -307,21 +310,47 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
     }
   }, 240_000)
 
+  test("a Git and a Python that are installed for one user start", async () => {
+    const dir = await folder()
+    const bash = await GitBash.install()
+    const python = Bun.which("python")
+    expect(python).toBeTruthy()
+    const venv = path.join(dir, ".venv")
+    expect(Bun.spawnSync([python!, "-m", "venv", "--without-pip", venv]).exitCode).toBe(0)
+    // Only Windows is on PATH, so nothing else opens their folders.
+    const windows = path.join(process.env.SystemRoot!, "System32")
+    const before = process.env.PATH
+    process.env.PATH = windows
+    try {
+      for (const [file, ...args] of [
+        [path.join(GitBash.root(bash), "cmd", "git.exe"), "--version"],
+        [path.join(venv, "Scripts", "python.exe"), "-c", "import json, ssl; print('git version of python')"],
+      ]) {
+        const wrapped = Sandbox.wrapArgv({
+          file: file!,
+          args,
+          workspace: [dir],
+          options: { enabled: true, network: "deny", onUnavailable: "error" },
+        })
+        const child = Bun.spawn([wrapped.file, ...wrapped.args], {
+          cwd: dir,
+          env: { ...process.env, PATH: windows },
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+        const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+        Sandbox.cleanup(wrapped)
+        expect({ file, out, err }).toEqual({ file, out: expect.stringContaining("git version"), err: "" })
+      }
+    } finally {
+      process.env.PATH = before
+    }
+  }, 240_000)
+
   test("the self-test passes, with cmd.exe alone", async () => {
     const result = await Sandbox.selfTest()
     expect(result.checks.filter((check) => !check.pass)).toEqual([])
     expect(result.checks.length).toBeGreaterThan(9)
     expect(result.ok).toBe(true)
   }, 120_000)
-
-  test("start time", async () => {
-    const dir = await folder()
-    const times: number[] = []
-    for (let i = 0; i < 8; i++) {
-      const begin = performance.now()
-      await run(dir, "")
-      times.push(Math.round(performance.now() - begin))
-    }
-    console.log("start times with the launcher, ms:", times.join(" "))
-  }, 90_000)
 })

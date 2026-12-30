@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { GitGuard } from "../../src/sandbox/git-guard"
 import { Mxc } from "../../src/sandbox/mxc"
+import { Sandbox } from "../../src/sandbox/sandbox"
 
 const policy = (input: Partial<Mxc.Policy> = {}): Mxc.Policy => ({
   hidden: [],
@@ -151,4 +156,37 @@ describe("request", () => {
     expect(value.process.env).toContain("SECRET=s-1")
     expect(value.process.commandLine).toBe("C:\\a.exe")
   })
+})
+
+describe("programs installed for one user", () => {
+  test("Git, R and the Python of a virtual environment open the folder they need", async () => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "mxc-programs-")))
+    const make = async (...files: string[]) => {
+      for (const file of files) await Bun.write(path.join(root, file), "x")
+    }
+    const found = (folder: string) => [...new Set(Sandbox.windowsInstallation(path.join(root, folder)))]
+    await make("Git/cmd/git.exe", "Git/mingw64/bin/git.exe", "Git/usr/bin/bash.exe", "shims/git.exe")
+    expect(found("Git/cmd")).toEqual([path.join(root, "Git")])
+    expect(found("Git/mingw64/bin")).toEqual([path.join(root, "Git")])
+    expect(found("shims")).toEqual([])
+
+    await make("R/bin/Rscript.exe", "R/bin/x64/Rscript.exe", "R/library/base/DESCRIPTION")
+    expect(found("R/bin")).toEqual([path.join(root, "R")])
+    expect(found("R/bin/x64")).toEqual([path.join(root, "R")])
+
+    await make("Python312/python.exe", "Documents/letter")
+    const settings = path.join(root, "venv", "pyvenv.cfg")
+    await Bun.write(settings, `home = ${path.join(root, "Python312")}\r\nversion = 3.12\r\n`)
+    expect(found("venv/Scripts")).toEqual([path.join(root, "Python312")])
+    // A command can write this file, so it cannot open just any folder.
+    await Bun.write(settings, `home = ${path.join(root, "Documents")}\n`)
+    expect(found("venv/Scripts")).toEqual([])
+    await fs.rm(root, { recursive: true, force: true })
+  })
+})
+
+test("the agent learns why git could not write its settings", () => {
+  const output = "error: could not lock config file .git/config: Permission denied"
+  expect(GitGuard.refused(output, "", "win32")).toBe(true)
+  expect(GitGuard.refused(output, "", "linux")).toBe(false)
 })
