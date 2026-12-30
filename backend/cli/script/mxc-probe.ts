@@ -57,7 +57,10 @@ async function make(code: string, options: Options = {}) {
     },
     network: {
       egress: { default: open },
-      ingress: { default: open, hostLoopback: options.net === "allow" || options.net === "proxy" ? "allow" : "deny" },
+      ingress: {
+        default: options.net === "proxy" ? "allow" : open,
+        hostLoopback: options.net === "allow" || options.net === "proxy" ? "allow" : "deny",
+      },
     },
     ...(options.proxy ? { runtimeConfig: { networkProxy: options.proxy } } : {}),
     ui: { disable: false },
