@@ -133,9 +133,9 @@ describe("request", () => {
   })
 
   test("a proxy closes everything else, whatever `network` says", () => {
-    const value = make({ network: true, proxy: 4711 })
+    const value = make({ network: true, proxy: "http://os:s@127.0.0.1:4711" })
     expect(value.network.egress.default).toBe("deny")
-    expect(value.runtimeConfig).toEqual({ networkProxy: "http://127.0.0.1:4711" })
+    expect(value.runtimeConfig).toEqual({ networkProxy: "http://os:s@127.0.0.1:4711" })
   })
 
   test("the program gets only the environment that we name", () => {

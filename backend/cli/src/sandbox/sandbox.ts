@@ -428,7 +428,8 @@ exec "$@"`
       ...["TMPDIR", "TMP", "TEMP"].map((name) => `${name}=${temporary}`),
       ...(setting.runtimePath ? [`PATH=${setting.runtimePath}`] : []),
       ...(setting.agent ? RunPaths.variables() : []),
-      ...(proxy ? proxyEnvironment(proxyAddress(proxy)) : []),
+      // MXC sets the address itself.
+      ...(proxy ? ["NODE_USE_ENV_PROXY=1"] : []),
     ]
     const limits = policy.run?.limits ?? []
     const file = Mxc.prepare({
@@ -450,7 +451,7 @@ exec "$@"`
         temporary,
         // As on Linux and macOS: only a command that the user approved gets it.
         network: policy.escalatedNetwork === true,
-        ...(proxy ? { proxy: proxy.port } : {}),
+        ...(proxy ? { proxy: proxyAddress(proxy) } : {}),
       },
     })
     const source = (name: string) => path.join(import.meta.dir, "..", name)

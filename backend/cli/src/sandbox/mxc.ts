@@ -30,8 +30,9 @@ export namespace Mxc {
     /** The private temp folder. No rule applies to it. */
     temporary: string
     network: boolean
-    /** The local port of the proxy, when the process may reach listed hosts only. */
-    proxy?: number
+    /** The local address of the proxy, when the process may reach listed hosts
+     * only. MXC sets it as HTTP_PROXY and HTTPS_PROXY, and removes NO_PROXY. */
+    proxy?: string
   }
 
   export interface Launch {
@@ -158,7 +159,7 @@ export namespace Mxc {
           hostLoopback: open || proxy !== undefined ? "allow" : "deny",
         },
       },
-      ...(proxy === undefined ? {} : { runtimeConfig: { networkProxy: `http://127.0.0.1:${proxy}` } }),
+      ...(proxy === undefined ? {} : { runtimeConfig: { networkProxy: proxy } }),
       // PowerShell and many programs do not start without a desktop.
       ui: { disable: false },
       processContainer: { capabilities: ["registryRead"], ui: { isolation: "desktop" } },
