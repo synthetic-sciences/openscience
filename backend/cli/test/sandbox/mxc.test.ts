@@ -95,7 +95,7 @@ describe("files", () => {
 })
 
 describe("folders that must stay in place", () => {
-  test("those between a writable folder and a guarded path", () => {
+  test("a writable folder, and those between it and a guarded path", () => {
     expect(
       Mxc.pinned(
         policy({
@@ -103,13 +103,13 @@ describe("folders that must stay in place", () => {
           readOnly: ["C:\\work\\.git\\config", "C:\\work\\.git\\hooks", "C:\\work\\top"],
         }),
       ),
-    ).toEqual(["C:\\work\\a", "C:\\work\\a\\b", "C:\\work\\.git"])
+    ).toEqual(["C:\\work", "C:\\work\\a", "C:\\work\\a\\b", "C:\\work\\.git"])
   })
 
   test("counted from the outermost writable folder", () => {
     expect(
       Mxc.pinned(policy({ writable: ["C:\\work\\in", "C:\\work"], readOnly: ["C:\\work\\in\\.git\\config"] })),
-    ).toEqual(["C:\\work\\in", "C:\\work\\in\\.git"])
+    ).toEqual(["C:\\work", "C:\\work\\in", "C:\\work\\in\\.git"])
   })
 })
 

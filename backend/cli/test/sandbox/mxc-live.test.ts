@@ -138,6 +138,20 @@ attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
     await fs.rename(path.join(dir, "top"), path.join(dir, "after"))
   }, 60_000)
 
+  test("a writable folder with a hidden file cannot move away", async () => {
+    const dir = await folder()
+    const second = await folder()
+    await Bun.write(path.join(second, "deep", "key"), "SECRET")
+    const { out } = await run(
+      dir,
+      `attempt("move", () => fs.renameSync(${JSON.stringify(second)}, process.env.TEMP + "\\\\moved"))
+attempt("key", () => fs.readFileSync(process.env.TEMP + "\\\\moved\\\\deep\\\\key", "utf8"))`,
+      { workspace: [dir, second], unreadable: [path.join(second, "deep")] },
+    )
+    expect(out.move).toStartWith("BLOCKED")
+    expect(out.key).toStartWith("BLOCKED")
+  }, 60_000)
+
   test("without network, no address answers; with a list, only the proxy does", async () => {
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("HOST") })
     const seen: string[] = []
@@ -148,16 +162,22 @@ attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
       },
     })
     const curl = path.join(process.env.SystemRoot!, "System32", "curl.exe")
-    const code = `const curl = (...args) => { const r = require("child_process").spawnSync(${JSON.stringify(curl)}, ["-sS", "-f", "-m", "8", ...args], { encoding: "utf8" }); return r.status === 0 ? r.stdout : "BLOCKED " + r.status }
+    const code = `const curl = (...args) => { const r = require("child_process").spawnSync(${JSON.stringify(curl)}, ["-sS", "-m", "8", "-w", " %{http_code}", ...args], { encoding: "utf8" }); return r.status === 0 && r.stdout.endsWith(" 200") ? r.stdout : "BLOCKED " + r.status + r.stdout }
 out.direct = curl("--noproxy", "*", "http://127.0.0.1:${server.port}/")
 out.listed = curl("http://listed.test:${server.port}/")
 out.other = curl("http://other.test:${server.port}/")`
     try {
       const closed = await run(await folder(), code)
       expect(closed.out.direct).toStartWith("BLOCKED")
+      // The setting alone opens nothing: a command needs the user's approval.
+      const allow = { options: { enabled: true, network: "allow" as const } }
+      const unapproved = await run(await folder(), code, allow)
+      expect(unapproved.out.direct).toStartWith("BLOCKED")
+      const approved = await run(await folder(), code, { ...allow, escalateNetwork: true })
+      expect(approved.out.direct).toBe("HOST 200")
       using _ = spyOn(EgressRuntime, "route").mockReturnValue(proxy.route)
       const listed = await run(await folder(), code, { options: { enabled: true, network: "allowlist" } })
-      expect(listed.out.listed).toBe("HOST")
+      expect(listed.out.listed).toBe("HOST 200")
       expect(listed.out.direct).toStartWith("BLOCKED")
       expect(listed.out.other).toStartWith("BLOCKED")
       expect(seen).toEqual(["listed.test", "other.test"])

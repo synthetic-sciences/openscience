@@ -448,12 +448,17 @@ exec "$@"`
         writable: [...policy.writable, ...limits.filter((item) => item.write).map((item) => item.path)],
         readable: [...Mxc.system(), ...(policy.readable ?? [])],
         temporary,
-        network: policy.network,
+        // As on Linux and macOS: only a command that the user approved gets it.
+        network: policy.escalatedNetwork === true,
         ...(proxy ? { proxy: proxy.port } : {}),
       },
     })
-    const entry = path.join(import.meta.dir, "..", "bootstrap.ts")
-    return { file: process.execPath, args: [...(isSourceRuntime() ? [entry] : []), Mxc.LAUNCHER_ARG, file] }
+    const source = (name: string) => path.join(import.meta.dir, "..", name)
+    // From source, Bun would also load the project's bunfig.toml and .env, outside the sandbox.
+    const entry = isSourceRuntime()
+      ? [`--config=${source("../bunfig.toml")}`, "--no-env-file", source("bootstrap.ts")]
+      : []
+    return { file: process.execPath, args: [...entry, Mxc.LAUNCHER_ARG, file] }
   }
 
   /** The program to spawn for `argv`, with its settings, in the active sandbox. */

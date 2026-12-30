@@ -93,7 +93,8 @@ export namespace Mxc {
         if (!root) return []
         const parts = win.relative(root, win.dirname(value)).split(win.sep).filter(Boolean)
         if (parts[0] === "..") return []
-        return parts.map((_, index) => win.join(root, ...parts.slice(0, index + 1)))
+        // The writable folder itself can move as well, into another writable one.
+        return [root, ...parts.map((_, index) => win.join(root, ...parts.slice(0, index + 1)))]
       }),
     ).toSorted((a, b) => a.length - b.length)
   }

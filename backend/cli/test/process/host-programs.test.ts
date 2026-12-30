@@ -65,7 +65,7 @@ test.skipIf(windows)("commands and notebooks keep the user's PATH", async () => 
   expect(OpenScience.kernelEnv({ PATH: "/usr/bin" }).PATH).toBe("/usr/bin")
 })
 
-test.skipIf(!Sandbox.available())("the sandbox itself is never started from the project", async () => {
+test.skipIf(windows || !Sandbox.available())("the sandbox itself is never started from the project", async () => {
   await using tmp = await tmpdir()
   const { project, ran } = await planted(tmp.path, "bwrap", "sandbox-exec")
   HostPrograms.exclude(project)
