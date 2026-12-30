@@ -4,6 +4,7 @@ import fs from "fs"
 import { spawn, spawnSync } from "child_process"
 import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
+import { GitBash } from "@/shell/git-bash"
 import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
 import { EgressRuntime } from "./egress-runtime"
@@ -15,7 +16,7 @@ import { SafeFileIO } from "@/file/safe-io"
 import { Mxc } from "./mxc"
 import { RunPaths } from "./run-paths"
 import { HostPrograms } from "@/process/host-programs"
-import { isSourceRuntime } from "@/process/source-runtime"
+import { selfArgs } from "@/process/source-runtime"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -407,6 +408,26 @@ exec "$@"`
     return withEgress(command, temporary, policy.egress)
   }
 
+  /** The program to start in the sandbox, and what else it must read. On Windows,
+   * not every Git Bash works there, and `cmd.exe` cannot take the agent's commands. */
+  function program(file: string, script = false): { file: string; readable: string[] } {
+    if (backend() !== "mxc") return { file, readable: [] }
+    const bash = /^(ba)?sh(\.exe)?$/i.test(path.basename(file))
+    if (!bash && !script) return { file, readable: [] }
+    const selected = GitBash.select([...new Set([...(bash ? [file] : []), ...Shell.gitBash()])])
+    return { file: selected, readable: [GitBash.root(selected)] }
+  }
+
+  /** Windows: whether commands of the agent can start. Undefined elsewhere. */
+  export function shell(): { ok: true; file: string } | { ok: false; reason: string } | undefined {
+    if (backend() !== "mxc") return
+    try {
+      return { ok: true, file: GitBash.select(Shell.gitBash()) }
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
   /** What the sandbox sets for a command, beside what its caller gives it. */
   interface Setting {
     temporary: string
@@ -454,12 +475,7 @@ exec "$@"`
         ...(proxy ? { proxy: proxyAddress(proxy) } : {}),
       },
     })
-    const source = (name: string) => path.join(import.meta.dir, "..", name)
-    // From source, Bun would also load the project's bunfig.toml and .env, outside the sandbox.
-    const entry = isSourceRuntime()
-      ? [`--config=${source("../bunfig.toml")}`, "--no-env-file", source("bootstrap.ts")]
-      : []
-    return { file: process.execPath, args: [...entry, Mxc.LAUNCHER_ARG, file] }
+    return { file: process.execPath, args: [...selfArgs(), Mxc.LAUNCHER_ARG, file] }
   }
 
   /** The program to spawn for `argv`, with its settings, in the active sandbox. */
@@ -1380,17 +1396,18 @@ exec "$@"`
     }
     const temporary = privateTemp()
     try {
+      const shell = program(input.shell, true)
       const policy = buildPolicy({
         workspace: input.workspace,
         temporary,
-        readable: input.readable,
+        readable: [...(input.readable ?? []), ...shell.readable],
         readOnly: input.readOnly,
         unreadable: input.unreadable,
-        entrypoints: [input.shell, input.runtime?.python].filter((value): value is string => !!value),
+        entrypoints: [shell.file, input.runtime?.python].filter((value): value is string => !!value),
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = launchSpec([input.shell, "-c", input.command], policy, {
+      const s = launchSpec([shell.file, "-c", input.command], policy, {
         temporary,
         runtimePath: runtimePath(temporary, input.runtime),
         agent: input.agent,
@@ -1446,18 +1463,19 @@ exec "$@"`
       const selectedPath = runtimePath(temporary, input.runtime)
       const args = typeof input.args === "function" ? input.args(selectedPath) : input.args
       if (b === "none") return { file: input.file, args, temporary, sandboxed: false, backend: "none", warning }
+      const start = program(input.file)
       const policy = buildPolicy({
         workspace: input.workspace,
         temporary,
-        readable: input.readable,
+        readable: [...(input.readable ?? []), ...start.readable],
         readOnly: input.readOnly,
         extraWritable: input.extraWritable,
         unreadable: input.unreadable,
-        entrypoints: [input.file, input.runtime?.python].filter((value): value is string => !!value),
+        entrypoints: [start.file, input.runtime?.python].filter((value): value is string => !!value),
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = launchSpec([input.file, ...args], policy, {
+      const s = launchSpec([start.file, ...args], policy, {
         temporary,
         runtimePath: selectedPath,
         agent: input.agent,
@@ -1522,23 +1540,36 @@ exec "$@"`
     const b = backend()
     if (b === "none") return { backend: b, available: false, checks: [], ok: false }
 
-    const shell = Shell.acceptable()
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-sbx-"))
     const outside = path.join(os.homedir(), `.openscience-sbx-escape-${process.pid}`)
     const outsideRead = path.join(os.tmpdir(), `.openscience-sbx-sibling-${process.pid}`)
     const checks: Check[] = []
 
+    // Windows may have no Git Bash that works here yet, so it uses `cmd.exe`,
+    // whose rules for quotes a script file avoids.
+    const windows = b === "mxc"
+    const shell = windows ? path.join(Mxc.system()[0]!, "System32", "cmd.exe") : Shell.acceptable()
+    const line = (command: string) => {
+      if (!windows) return ["-c", command]
+      fs.writeFileSync(path.join(work, "check.cmd"), `@echo off\r\n${command.replaceAll("%", "%%")} || exit /b 1\r\n`)
+      return ["/d", "/c", "check.cmd"]
+    }
+    const read = (file: string) => `${windows ? "type" : "cat"} "${file}"`
+    const put = (file: string) => (windows ? `echo x> "${file}"` : `printf x > "${file}"`)
+    const move = (from: string, to: string) => `${windows ? "move /y" : "mv -f"} "${from}" "${to}"`
+    const folder = (name: string) => `${windows ? "mkdir" : "mkdir -p"} "${name}"`
+
     const run = async (command: string, network: "allow" | "deny") => {
-      const p = plan({ command, shell, cwd: work, workspace: [work], options: { enabled: true, network } })
+      const p = wrapArgv({ file: shell, args: line(command), workspace: [work], options: { enabled: true, network } })
       try {
-        return await runAsync(p.file, p.args ?? [], work)
+        return await runAsync(p.file, p.args, work)
       } finally {
         cleanup(p)
       }
     }
 
     try {
-      const inside = await run(`printf hi > "${work}/probe" && cat "${work}/probe"`, "allow")
+      const inside = await run(`${put(path.join(work, "probe"))} && ${read(path.join(work, "probe"))}`, "allow")
       const insideOk = inside.status === 0
       checks.push({
         name: "write inside the workspace succeeds",
@@ -1559,7 +1590,7 @@ exec "$@"`
       }
 
       fs.writeFileSync(outsideRead, "sibling-secret", { mode: 0o600 })
-      const ungrantedRead = await run(`cat "${outsideRead}"`, "deny")
+      const ungrantedRead = await run(read(outsideRead), "deny")
       checks.push({
         name: "read outside explicit grants is blocked",
         pass: ungrantedRead.status !== 0,
@@ -1567,7 +1598,7 @@ exec "$@"`
       })
 
       fs.rmSync(outside, { force: true })
-      const escape = await run(`printf x > "${outside}"`, "allow")
+      const escape = await run(put(outside), "allow")
       const escaped = fs.existsSync(outside)
       checks.push({
         name: "write outside the workspace is blocked",
@@ -1599,7 +1630,7 @@ exec "$@"`
             options: { enabled: true, network: input.egress ? "allowlist" : "deny" },
             ...input,
           })
-          const spec = launchSpec([shell, "-c", command], policy, { temporary })
+          const spec = launchSpec([shell, ...line(command)], policy, { temporary })
           return await runAsync(spec.file, spec.args, root)
         } finally {
           cleanup({ temporary })
@@ -1613,15 +1644,18 @@ exec "$@"`
           ],
         })
       // Without this, a sandbox that cannot start would pass for one that refuses.
-      const control = await ruled(`cat "${locked}" && printf x > "${root}/run/open"`)
-      const reads = [await ruled(`cat "${hidden}/key"`), await ruled(`mv "${root}/run" "${root}/moved"`)]
+      const control = await ruled(`${read(locked)} && ${put(path.join(root, "run", "open"))}`)
+      const reads = [
+        await ruled(read(path.join(hidden, "key"))),
+        await ruled(move(path.join(root, "run"), path.join(root, "moved"))),
+      ]
       checks.push({
         name: "a hidden path inside a writable folder is unreadable",
         pass: control.status === 0 && reads.every((result) => result.status !== 0),
         detail: control.status === 0 ? undefined : firstLine(control.stderr),
       })
-      const write = await ruled(`printf x > "${locked}"`)
-      const replace = await ruled(`mv -f "${root}/run/open" "${locked}"`)
+      const write = await ruled(put(locked))
+      const replace = await ruled(move(path.join(root, "run", "open"), locked))
       checks.push({
         name: "a read-only file inside a writable folder is unwritable",
         pass:
@@ -1638,8 +1672,8 @@ exec "$@"`
       fs.writeFileSync(path.join(git, "HEAD"), "ref: refs/heads/main\n")
       fs.writeFileSync(path.join(git, "config"), "")
       const hook = path.join(git, "hooks", "pre-commit")
-      const direct = await run(`printf x > "${hook}"`, "deny")
-      const renamed = await run(`mv "${git}" "${git}-old" && mkdir -p "${git}/hooks" && printf x > "${hook}"`, "deny")
+      const direct = await run(put(hook), "deny")
+      const renamed = await run(`${move(git, `${git}-old`)} && ${folder(path.dirname(hook))} && ${put(hook)}`, "deny")
       const planted = fs.existsSync(hook)
       checks.push({
         name: "git hooks cannot be planted",
@@ -1652,7 +1686,7 @@ exec "$@"`
         try {
           const target = `http://127.0.0.1:${server.port}`
           const control = await fetch(target).then((response) => response.text())
-          const denied = await run(`curl -m 2 -s -o /dev/null ${target}`, "allow")
+          const denied = await run(`curl -m 2 -s ${target}`, "allow")
           checks.push({
             name: "network sockets are denied by the backend",
             pass: control === "sandbox probe" && denied.status !== 0,
@@ -1666,7 +1700,9 @@ exec "$@"`
           })
           try {
             const get = (url: string, flags = "") =>
-              under(`curl -m 5 -sS -f ${flags} ${url} | grep -q "sandbox probe"`, { egress: proxy.route })
+              under(`curl -m 5 -sS -f ${flags} ${url} | ${windows ? "find" : "grep"} "sandbox probe"`, {
+                egress: proxy.route,
+              })
             const listed = await get(`http://listed.test:${server.port}/`)
             const reached = listed.status === 0
             checks.push({
@@ -1681,7 +1717,7 @@ exec "$@"`
               pass: reached && other.status !== 0,
               detail: other.status === 0 ? "the proxy let it through" : undefined,
             })
-            const past = await get(target, "--noproxy '*'")
+            const past = await get(target, `--noproxy "*"`)
             checks.push({
               name: "a connection past the proxy is refused",
               pass: reached && past.status !== 0,

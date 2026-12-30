@@ -5,6 +5,7 @@ import fs from "fs"
 import { spawn, spawnSync, type ChildProcess } from "child_process"
 import { WindowsJobLauncher } from "../process/windows-job-launcher"
 import { HostPrograms } from "@/process/host-programs"
+import { GitBash } from "./git-bash"
 
 const SIGKILL_TIMEOUT_MS = 200
 
@@ -234,6 +235,12 @@ export namespace Shell {
     return [path.win32.join(root, "bin", "bash.exe"), path.win32.join(root, "usr", "bin", "bash.exe")].find(available)
   }
 
+  /** Every Git Bash of this computer, the one to prefer first. */
+  export function gitBash(): string[] {
+    const installed = windowsGitBash(HostPrograms.which("git"))
+    return [Flag.OPENSCIENCE_GIT_BASH_PATH, installed, GitBash.managed()].filter((file) => file !== undefined)
+  }
+
   export function requirePosix(shell: string, platform: NodeJS.Platform = process.platform) {
     if (platform !== "win32") return shell
     const name = path.win32.basename(shell).toLowerCase()
@@ -243,7 +250,7 @@ export namespace Shell {
     )
       return shell
     throw new Error(
-      "Local compute jobs require Git Bash on Windows. Install Git for Windows or set OPENSCIENCE_GIT_BASH_PATH to its bash.exe; cmd.exe and PowerShell cannot execute the generated POSIX job script.",
+      "Local compute jobs require Git Bash on Windows. Run `openscience sandbox setup`, install Git for Windows, or set OPENSCIENCE_GIT_BASH_PATH to its bash.exe; cmd.exe and PowerShell cannot execute the generated POSIX job script.",
     )
   }
 
@@ -261,10 +268,7 @@ export namespace Shell {
 
   function fallback() {
     if (process.platform === "win32") {
-      if (Flag.OPENSCIENCE_GIT_BASH_PATH) return Flag.OPENSCIENCE_GIT_BASH_PATH
-      const bash = windowsGitBash(Bun.which("git"))
-      if (bash) return bash
-      return process.env.COMSPEC || "cmd.exe"
+      return gitBash()[0] ?? (process.env.COMSPEC || "cmd.exe")
     }
     if (process.platform === "darwin") {
       if (exists("/bin/zsh")) return "/bin/zsh"

@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import fs from "node:fs"
 import { ComputeJobs } from "../../src/compute/jobs"
 import { Flag } from "../../src/flag/flag"
+import { HostPrograms } from "../../src/process/host-programs"
 import { Shell } from "../../src/shell/shell"
 
 const root = "C:\\Program Files\\Git"
@@ -40,7 +41,7 @@ function windows(input: { git?: string; configured?: string; files: string[] }, 
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!
   const configured = Object.getOwnPropertyDescriptor(Flag, "OPENSCIENCE_GIT_BASH_PATH")!
   const prior = process.env.SHELL
-  const which = spyOn(Bun, "which").mockImplementation((name) => (name === "git" ? (input.git ?? null) : null))
+  const which = spyOn(HostPrograms, "which").mockImplementation((name) => (name === "git" ? (input.git ?? null) : null))
   const exists = spyOn(fs, "existsSync").mockImplementation((file) => input.files.includes(String(file)))
   try {
     Object.defineProperty(process, "platform", { ...platform, value: "win32" })

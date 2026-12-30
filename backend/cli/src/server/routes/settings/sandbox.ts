@@ -5,6 +5,7 @@ import { lazy } from "@synsci/util/lazy"
 import { Log } from "../../../util/log"
 import { Config } from "../../../config/config"
 import { Sandbox } from "../../../sandbox/sandbox"
+import { GitBash } from "../../../shell/git-bash"
 
 const log = Log.create({ service: "settings-sandbox" })
 
@@ -23,6 +24,8 @@ async function currentConfig() {
   return (await Config.trustedSandbox().catch(() => undefined)) ?? {}
 }
 
+const payload = async () => ({ config: await currentConfig(), status: Sandbox.describe(), shell: Sandbox.shell() })
+
 /**
  * Execution-sandbox settings for the workspace GUI. The SPA can neither detect
  * the OS backend nor spawn a probe itself, so the server — which runs the
@@ -32,7 +35,7 @@ async function currentConfig() {
 export const SandboxSettingsRoutes = lazy(() =>
   new Hono()
     // Current config + backend availability.
-    .get("/", async (c) => c.json({ config: await currentConfig(), status: Sandbox.describe() }))
+    .get("/", async (c) => c.json(await payload()))
 
     // Persist a partial config patch (machine-wide / global).
     .put("/", validator("json", PatchSchema), async (c) => {
@@ -46,7 +49,19 @@ export const SandboxSettingsRoutes = lazy(() =>
       }
       log.info("updating sandbox config", { keys: Object.keys(patch) })
       await Config.setSandbox(next)
-      return c.json({ config: await currentConfig(), status: Sandbox.describe() })
+      return c.json(await payload())
+    })
+
+    // Windows: install a Git Bash that works in the sandbox.
+    .post("/setup", async (c) => {
+      if (Sandbox.backend() !== "mxc") return c.json({ error: "The sandbox of this computer needs no setup" }, 400)
+      try {
+        if (!Sandbox.shell()?.ok) await GitBash.install()
+      } catch (error) {
+        log.error("could not install Git Bash", { error })
+        return c.json({ error: error instanceof Error ? error.message : String(error) }, 502)
+      }
+      return c.json(await payload())
     })
 
     // Run the empirical containment self-test.

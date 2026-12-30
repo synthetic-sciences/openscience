@@ -29,7 +29,7 @@ interface SandboxConfig {
 }
 interface Status {
   platform: string
-  backend: "seatbelt" | "bubblewrap" | "none"
+  backend: "seatbelt" | "bubblewrap" | "mxc" | "none"
   available: boolean
   readIsolation?: "grant_only" | "unavailable"
   networkIsolation?: "deny_all" | "unavailable"
@@ -39,6 +39,8 @@ interface Status {
 interface Payload {
   config: SandboxConfig
   status: Status
+  /** Windows only: whether commands of the agent can start. */
+  shell?: { ok: boolean; reason?: string }
 }
 interface Check {
   name: string
@@ -75,6 +77,7 @@ const Sandbox: Component = () => {
   const [saving, setSaving] = createSignal(false)
   const [test, setTest] = createSignal<SelfTest>()
   const [testing, setTesting] = createSignal(false)
+  const [settingUp, setSettingUp] = createSignal(false)
   const [newPath, setNewPath] = createSignal("")
   const [showBackendDetails, setShowBackendDetails] = createSignal(false)
   const [showPathEditor, setShowPathEditor] = createSignal(false)
@@ -105,13 +108,13 @@ const Sandbox: Component = () => {
     })
   }
   // Older running servers may omit the two explicit capability fields while
-  // still reporting a supported native backend. Seatbelt and bubblewrap have
+  // still reporting a supported native backend. Every backend has
   // fixed grant-only / deny-all semantics, so keep the UI truthful across the
   // rolling frontend/backend upgrade instead of labelling an active backend
   // unavailable or presenting its forced Deny policy as configurable.
   const nativeBackendActive = () => {
     const current = status()
-    return !!current?.available && (current.backend === "seatbelt" || current.backend === "bubblewrap")
+    return !!current?.available && current.backend !== "none"
   }
   const grantOnlyEnforced = () => {
     const capability = status()?.readIsolation
@@ -176,11 +179,26 @@ const Sandbox: Component = () => {
     }
   }
 
+  const setUp = async () => {
+    if (settingUp()) return
+    setSettingUp(true)
+    try {
+      mutate(await call<Payload>("/setup", { method: "POST" }))
+    } catch (err) {
+      showToast({ title: "Git Bash was not set up", description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setSettingUp(false)
+    }
+  }
+
   const addPath = () => {
     const p = newPath().trim()
     if (!p) return
-    if (!p.startsWith("/")) {
-      showToast({ title: "Use an absolute path", description: "Extra writable paths must start with /." })
+    if (!/^(\/|[a-z]:[\\/])/i.test(p)) {
+      showToast({
+        title: "Use an absolute path",
+        description: "Extra writable paths must start with / or a drive, such as C:\\.",
+      })
       return
     }
     const next = [...(config().allowWrite ?? [])]
@@ -477,6 +495,25 @@ const Sandbox: Component = () => {
                   </Show>
                 </div>
               </Section>
+
+              <Show when={data()?.shell && !data()!.shell!.ok}>
+                <Section title="Git Bash">
+                  <div class="settings-card settings-preferences-card">
+                    <div class="settings-row settings-sandbox-control-row">
+                      <div class="settings-row-copy">
+                        <strong>Commands cannot start yet</strong>
+                        <span>
+                          They need a Git Bash that works in the sandbox. This downloads one of 70 MB, which only
+                          OpenScience uses.
+                        </span>
+                      </div>
+                      <Button size="small" variant="primary" disabled={settingUp()} onClick={setUp}>
+                        {settingUp() ? "Setting up…" : "Set up"}
+                      </Button>
+                    </div>
+                  </div>
+                </Section>
+              </Show>
 
               <Section title="Containment test">
                 <div class="settings-card settings-preferences-card">

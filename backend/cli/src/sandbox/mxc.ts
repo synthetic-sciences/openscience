@@ -184,17 +184,28 @@ export namespace Mxc {
     return path.isAbsolute(file) && fs.existsSync(file) ? file : undefined
   }
 
-  /** Whether a program really runs in MXC here. An old Windows cannot. */
+  /** Whether MXC works here. An old Windows cannot run it. */
   export function works(program: string): boolean {
+    return succeeds(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"])
+  }
+
+  /** Whether a command that changes nothing succeeds in the sandbox. */
+  export function succeeds(program: string, argv: string[], readable: string[] = []): boolean {
     const temporary = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "openscience-mxc-"))
     try {
-      const [root] = system()
       const launch: Launch = {
         program,
-        argv: [win.join(root!, "System32", "cmd.exe"), "/d", "/c", "exit 0"],
+        argv,
         environment: {},
         folders: [],
-        policy: { hidden: [], readOnly: [], writable: [], readable: system(), temporary, network: false },
+        policy: {
+          hidden: [],
+          readOnly: [],
+          writable: [],
+          readable: [...system(), ...readable],
+          temporary,
+          network: false,
+        },
       }
       const file = path.join(temporary, "request.json")
       fs.writeFileSync(file, JSON.stringify(request(launch, temporary, process.env)), { flag: "wx", mode: 0o600 })

@@ -6,6 +6,8 @@ import os from "node:os"
 import path from "node:path"
 import { EgressRuntime } from "../../src/sandbox/egress-runtime"
 import { Sandbox } from "../../src/sandbox/sandbox"
+import { GitBash } from "../../src/shell/git-bash"
+import { Shell } from "../../src/shell/shell"
 
 /** Real programs in the Windows sandbox. They need Windows 11 and
  * OPENSCIENCE_WXC_EXEC_PATH; everywhere else they are skipped. */
@@ -213,6 +215,46 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
     expect(await sizes()).toEqual(stopped)
     Sandbox.cleanup(wrapped)
   }, 60_000)
+
+  test("a Git Bash that works here can be installed, and commands then use it", async () => {
+    const dir = await folder()
+    const bash = await GitBash.install()
+    expect(bash).toBe(GitBash.managed()!)
+    expect(Sandbox.shell()?.ok).toBe(true)
+    // `cmd.exe` is what the shell is without Git; the sandbox still uses bash.
+    for (const shell of [process.env.COMSPEC!, ...Shell.gitBash()]) {
+      const planned = Sandbox.plan({
+        command:
+          'set -o pipefail; x=$( (printf "b\\na\\n") | sort | head -n 1 ); echo "$x $0 é" > "out file"; git --version; exit 3',
+        shell,
+        cwd: dir,
+        workspace: [dir],
+        options: { enabled: true, network: "deny" },
+      })
+      const child = Bun.spawn([planned.file, ...planned.args!], {
+        cwd: dir,
+        env: process.env,
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [out, err, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      Sandbox.cleanup(planned)
+      expect({ err, code }).toEqual({ err: "", code: 3 })
+      expect(out).toStartWith("git version")
+      expect(await Bun.file(path.join(dir, "out file")).text()).toMatch(/^a .*bash(\.exe)? é\n$/)
+    }
+  }, 240_000)
+
+  test("the self-test passes, with cmd.exe alone", async () => {
+    const result = await Sandbox.selfTest()
+    expect(result.checks.filter((check) => !check.pass)).toEqual([])
+    expect(result.checks.length).toBeGreaterThan(9)
+    expect(result.ok).toBe(true)
+  }, 120_000)
 
   test("start time", async () => {
     const dir = await folder()
