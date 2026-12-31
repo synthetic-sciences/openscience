@@ -36,12 +36,12 @@ process.exit(0)
 `,
   )
 
-  // An empty PATH hides sandbox-exec and bwrap, which is the Windows situation.
+  // An empty PATH hides sandbox-exec and bwrap. Windows finds its program by this variable.
   const proc = spawn([process.execPath, runner, tmp.path], {
     cwd: tmp.path,
     stdout: "pipe",
     stderr: "pipe",
-    env: { PATH: empty },
+    env: { PATH: empty, OPENSCIENCE_WXC_EXEC_PATH: path.join(empty, "wxc-exec.exe") },
   })
   const [output, error, exit] = await Promise.all([
     new Response(proc.stdout).text(),

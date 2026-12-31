@@ -19,6 +19,7 @@ on:
       - "backend/cli/src/sandbox/**"
       - "backend/cli/src/shell/**"
       - "backend/cli/src/process/**"
+      - "backend/cli/src/mcp/**"
       - "backend/cli/src/pty/**"
       - "backend/cli/test/sandbox/**"
 
@@ -105,7 +106,8 @@ jobs:
             bun test --timeout 30000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell \
               test/process/host-programs.test.ts test/process/source-runtime-args.test.ts \
               test/process/windows-job.test.ts test/process/windows-launcher-bootstrap.test.ts \
-              test/project/terminal-startup.test.ts
+              test/project/terminal-startup.test.ts test/mcp/empty-command.test.ts test/mcp/inspect.test.ts \
+              test/mcp/sandbox-unavailable.test.ts test/mcp/tools-cache.test.ts
             exit
           fi
           # The Git of this machine does not work in the sandbox yet.

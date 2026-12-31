@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { tmpdir } from "../fixture/fixture"
+import { scriptRuntime } from "../fixture/script-program"
 import { spawn } from "../fixture/spawn"
 
 const src = (relative: string) => JSON.stringify(new URL(`../../src/${relative}`, import.meta.url).href)
@@ -9,7 +11,7 @@ const src = (relative: string) => JSON.stringify(new URL(`../../src/${relative}`
 test("an overlay expiry stops only the local MCP transport whose environment carried the overlay", async () => {
   await using tmp = await tmpdir()
   const runner = `${tmp.path}/dispose-overlay.ts`
-  const server = new URL("../fixture/mcp-capabilities.mjs", import.meta.url).pathname
+  const server = fileURLToPath(new URL("../fixture/mcp-capabilities.mjs", import.meta.url))
   // The runner saves a workspace session, writes a grant, and registers MCP
   // transports in the credential process ledger. Global.Path.data follows the
   // data-root link under XDG_CONFIG_HOME, which a child inherits from this
@@ -31,8 +33,8 @@ test("an overlay expiry stops only the local MCP transport whose environment car
     `${tmp.path}/openscience.json`,
     JSON.stringify({
       mcp: {
-        before: { type: "local", command: [process.execPath, server] },
-        after: { type: "local", command: [process.execPath, server], enabled: false },
+        before: { type: "local", command: [scriptRuntime, server] },
+        after: { type: "local", command: [scriptRuntime, server], enabled: false },
       },
     }),
   )

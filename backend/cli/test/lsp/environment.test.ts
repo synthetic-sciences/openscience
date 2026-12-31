@@ -6,10 +6,7 @@ import { Instance } from "../../src/project/instance"
 import { ProjectTrust } from "../../src/project/trust"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { tmpdir } from "../fixture/fixture"
-
-function quote(value: string) {
-  return `'${value.replaceAll("'", `'\\''`)}'`
-}
+import { lspProgram } from "../fixture/script-program"
 
 test("language-server children never inherit host credentials", async () => {
   await using tmp = await tmpdir()
@@ -17,19 +14,13 @@ test("language-server children never inherit host credentials", async () => {
   const project = path.join(tmp.path, "project")
   const marker = path.join(project, "lsp-environment")
   const source = path.join(project, "probe.rb")
-  const server = path.join(bin, "rubocop")
-  const sourceFixture = path.join(import.meta.dir, "..", "fixture", "lsp", "fake-lsp-server.js")
-  const fixture = path.join(bin, "fake-lsp-server.js")
   await fs.mkdir(bin, { recursive: true })
   await fs.mkdir(project, { recursive: true })
-  await fs.copyFile(sourceFixture, fixture)
   await Bun.write(path.join(project, "Gemfile"), 'source "https://rubygems.org"\n')
   await Bun.write(source, "puts :ok\n")
-  await Bun.write(
-    server,
-    `#!/bin/sh\nprintf '%s|%s|%s' "\${AWS_SECRET_ACCESS_KEY:-absent}" "\${OPENAI_API_KEY:-absent}" "\${LAB_ACCESS_TOKEN:-absent}" > ${quote(marker)}\nexec ${quote(process.execPath)} ${quote(fixture)} "$@"\n`,
-  )
-  await fs.chmod(server, 0o700)
+  await lspProgram(path.join(bin, "rubocop"), {
+    environment: { file: marker, names: ["AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "LAB_ACCESS_TOKEN"] },
+  })
 
   const saved = {
     PATH: process.env.PATH,

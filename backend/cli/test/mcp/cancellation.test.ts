@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
+import { fileURLToPath } from "node:url"
 import { tmpdir } from "../fixture/fixture"
+import { scriptRuntime } from "../fixture/script-program"
 import { spawn } from "../fixture/spawn"
 
 /** Stop a tool call that is already running on a real MCP server, aborting with
@@ -9,7 +11,7 @@ async function stopInFlightCall(reason: string) {
   await using tmp = await tmpdir()
   const runner = `${tmp.path}/cancellation.ts`
   const marker = `${tmp.path}/cancel.txt`
-  const server = new URL("../fixture/mcp-cancellation.mjs", import.meta.url).pathname
+  const server = fileURLToPath(new URL("../fixture/mcp-cancellation.mjs", import.meta.url))
 
   await Bun.write(
     `${tmp.path}/openscience.json`,
@@ -17,7 +19,7 @@ async function stopInFlightCall(reason: string) {
       mcp: {
         stop: {
           type: "local",
-          command: [process.execPath, server],
+          command: [scriptRuntime, server],
           environment: { OPENSCIENCE_MCP_CANCEL_MARKER: marker },
           // Long enough that a request timeout can never be mistaken for the
           // abort these tests are asserting on.

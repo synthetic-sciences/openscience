@@ -1,20 +1,22 @@
 import { expect, test } from "bun:test"
+import { fileURLToPath } from "node:url"
 import { tmpdir } from "../fixture/fixture"
+import { scriptRuntime } from "../fixture/script-program"
 import { spawn } from "../fixture/spawn"
 
 test("a local MCP server with an empty command fails alone and the rest of the config loads", async () => {
   await using tmp = await tmpdir()
   const runner = `${tmp.path}/empty-command.ts`
-  const server = new URL("../fixture/mcp-capabilities.mjs", import.meta.url).pathname
+  const server = fileURLToPath(new URL("../fixture/mcp-capabilities.mjs", import.meta.url))
 
   await Bun.write(
     `${tmp.path}/openscience.json`,
     JSON.stringify({
       mcp: {
-        good: { type: "local", command: [process.execPath, server] },
+        good: { type: "local", command: [scriptRuntime, server] },
         empty: { type: "local", command: [] },
         blank: { type: "local", command: [""] },
-        spaces: { type: "local", command: ["  ", process.execPath, server] },
+        spaces: { type: "local", command: ["  ", scriptRuntime, server] },
       },
     }),
   )

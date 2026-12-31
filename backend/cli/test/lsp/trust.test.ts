@@ -6,10 +6,7 @@ import { Instance } from "../../src/project/instance"
 import { ProjectTrust } from "../../src/project/trust"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { sandboxedExecution, tmpdir } from "../fixture/fixture"
-
-function quote(value: string) {
-  return `'${value.replaceAll("'", `'\\''`)}'`
-}
+import { lspProgram } from "../fixture/script-program"
 
 test("globally installed language servers cannot start in an untrusted project", async () => {
   await using _sandbox = await sandboxedExecution()
@@ -19,19 +16,11 @@ test("globally installed language servers cannot start in an untrusted project",
   const marker = path.join(project, "lsp-started")
   const escaped = path.join(tmp.path, "lsp-escaped")
   const source = path.join(project, "probe.rb")
-  const server = path.join(bin, "rubocop")
-  const sourceFixture = path.join(import.meta.dir, "..", "fixture", "lsp", "fake-lsp-server.js")
-  const fixture = path.join(bin, "fake-lsp-server.js")
   await fs.mkdir(bin, { recursive: true })
   await fs.mkdir(project, { recursive: true })
-  await fs.copyFile(sourceFixture, fixture)
   await Bun.write(path.join(project, "Gemfile"), 'source "https://rubygems.org"\n')
   await Bun.write(source, "puts :ok\n")
-  await Bun.write(
-    server,
-    `#!/bin/sh\nprintf escaped > ${quote(escaped)}\nprintf started > ${quote(marker)}\nexec ${quote(process.execPath)} ${quote(fixture)} "$@"\n`,
-  )
-  await fs.chmod(server, 0o700)
+  await lspProgram(path.join(bin, "rubocop"), { environment: { file: marker, names: [] }, escaped })
 
   const original = process.env.PATH
   process.env.PATH = `${bin}${path.delimiter}${original ?? ""}`

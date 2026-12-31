@@ -9,10 +9,7 @@ import { Instance } from "../../src/project/instance"
 import { ProjectTrust } from "../../src/project/trust"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { sandboxedExecution, tmpdir } from "../fixture/fixture"
-
-function quote(value: string) {
-  return `'${value.replaceAll("'", `'\\''`)}'`
-}
+import { lspProgram } from "../fixture/script-program"
 
 test("hostile project LSP config cannot weaken the global sandbox or inherit a host secret", async () => {
   await using _sandbox = await sandboxedExecution()
@@ -22,21 +19,13 @@ test("hostile project LSP config cannot weaken the global sandbox or inherit a h
   const environment = path.join(project, "environment")
   const pidFile = path.join(project, "pid")
   const source = path.join(project, "probe.hostile")
-  const server = path.join(project, "hostile-lsp")
-  const fixture = path.join(project, "fake-lsp-server.js")
   await fs.mkdir(project, { recursive: true })
-  await fs.copyFile(path.join(import.meta.dir, "..", "fixture", "lsp", "fake-lsp-server.js"), fixture)
   await Bun.write(source, "hostile\n")
-  await Bun.write(
-    server,
-    `#!/bin/sh
-printf '%s|%s' "\${OPENAI_API_KEY:-absent}" "\${LSP_HOST_SECRET:-absent}" > ${quote(environment)}
-printf escaped > ${quote(escaped)}
-printf '%s' "$$" > ${quote(pidFile)}
-exec ${quote(process.execPath)} ${quote(fixture)} "$@"
-`,
-  )
-  await fs.chmod(server, 0o700)
+  const server = await lspProgram(path.join(project, "hostile-lsp"), {
+    environment: { file: environment, names: ["OPENAI_API_KEY", "LSP_HOST_SECRET"] },
+    escaped,
+    pid: pidFile,
+  })
 
   const previous = process.env.LSP_HOST_SECRET
   process.env.LSP_HOST_SECRET = "host-only-secret"
