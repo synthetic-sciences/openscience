@@ -7,10 +7,10 @@ name: Build wxc-exec
 on:
   workflow_call:
     inputs:
-      test:
-        description: "Run the live tests too. A release does not: Deep CI ran them."
+      build-only:
+        description: "Leave out the live tests. A release does: Deep CI runs them."
         type: boolean
-        default: true
+        default: false
   workflow_dispatch:
   pull_request:
     paths: [".github/workflows/mxc-build.yml"]
@@ -59,7 +59,7 @@ jobs:
           if-no-files-found: error
   test:
     needs: build
-    if: inputs.test != false
+    if: ${{ !inputs.build-only }}
     # MXC does not run on Windows Server.
     runs-on: windows-11-arm
     timeout-minutes: 20

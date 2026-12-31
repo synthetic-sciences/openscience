@@ -87,7 +87,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/mxc-build.yml
     with:
-      test: false
+      build-only: true
 
   # Builds the CLI and packs the 15-package candidate on one runner. Both
   # immutable caches keep their keys, so a resume of a version reuses them.
