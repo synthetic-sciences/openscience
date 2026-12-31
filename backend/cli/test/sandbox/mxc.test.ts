@@ -220,3 +220,63 @@ test.skipIf(process.platform === "win32")("a check that crashes without a word g
   expect(Mxc.problem(await program("echo refused; exit 5"), ["C:\\a.exe"])).toBe("exit code 5 refused")
   expect(await tries()).toBe(1)
 })
+
+describe("a bash that did not start", () => {
+  const message = "\nThe target executable exited with STATUS_DLL_INIT_FAILED (0xC0000142). More text.\n"
+
+  /** Start a program that writes `errors[n]` and ends with `codes[n]` the nth time. */
+  async function run(errors: string[], codes: number[]) {
+    await using tmp = await tmpdir()
+    const count = path.join(tmp.path, "count")
+    const program = path.join(tmp.path, "program.ts")
+    await fs.writeFile(count, "")
+    await fs.writeFile(
+      program,
+      `import fs from "node:fs"
+       const n = fs.readFileSync(${JSON.stringify(count)}, "utf8").length
+       fs.appendFileSync(${JSON.stringify(count)}, "x")
+       fs.writeSync(1, "out" + n)
+       fs.writeSync(2, ${JSON.stringify(errors)}[n])
+       process.exit(${JSON.stringify(codes)}[n])`,
+    )
+    const launcher = path.join(tmp.path, "launcher.ts")
+    await fs.writeFile(
+      launcher,
+      `import { Mxc } from ${JSON.stringify(path.resolve(import.meta.dir, "../../src/sandbox/mxc.ts"))}
+       process.exit(await Mxc.start([process.execPath, ${JSON.stringify(program)}]))`,
+    )
+    const proc = Bun.spawn([process.execPath, launcher], { stdout: "pipe", stderr: "pipe" })
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ])
+    return { code, stdout, stderr, starts: (await fs.readFile(count, "utf8")).length }
+  }
+
+  test("starts once more, and its message stays out of the answer", async () => {
+    expect(await run([message, "warning"], [66, 3])).toEqual({
+      code: 3,
+      stdout: "out0out1",
+      stderr: "warning",
+      starts: 2,
+    })
+  })
+
+  test("reports the message when the second start fails too", async () => {
+    expect(await run([message, message], [66, 66])).toMatchObject({ code: 66, stderr: message, starts: 2 })
+  })
+
+  test("a command that ran is never repeated", async () => {
+    expect(await run(["no input\n"], [66])).toMatchObject({ code: 66, stderr: "no input\n", starts: 1 })
+    expect(await run([`started\n${message}`], [66])).toMatchObject({
+      code: 66,
+      stderr: `started\n${message}`,
+      starts: 1,
+    })
+    expect(await run([message], [1])).toMatchObject({ code: 1, stderr: message, starts: 1 })
+    expect(await run([""], [66])).toMatchObject({ code: 66, stderr: "", starts: 1 })
+    const long = "x".repeat(300_000)
+    expect(await run([long], [0])).toMatchObject({ code: 0, stderr: long, starts: 1 })
+  })
+})

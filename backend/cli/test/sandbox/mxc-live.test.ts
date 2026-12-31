@@ -6,6 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { Global } from "../../src/global"
 import { EgressRuntime } from "../../src/sandbox/egress-runtime"
+import { GitIdentity } from "../../src/sandbox/git-identity"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { GitBash } from "../../src/shell/git-bash"
 import { Shell } from "../../src/shell/shell"
@@ -20,11 +21,15 @@ test.skipIf(!process.env.OPENSCIENCE_WXC_EXEC_PATH)("the Windows sandbox works h
 })
 
 describe.skipIf(!live)("Windows sandbox", () => {
-  const state = { root: "", count: 0 }
+  const state = { root: "", count: 0, config: process.env.GIT_CONFIG_GLOBAL }
   beforeAll(async () => {
+    // As the app runs it: git warns or stops when it cannot read ~/.gitconfig.
+    process.env.GIT_CONFIG_GLOBAL = GitIdentity.NONE
     state.root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "mxc live-")))
   })
   afterAll(async () => {
+    if (state.config === undefined) delete process.env.GIT_CONFIG_GLOBAL
+    else process.env.GIT_CONFIG_GLOBAL = state.config
     // The Git Bash that a test installs, or a later test would find it.
     await fs.rm(path.join(Global.Path.data, "git"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     await fs.rm(state.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

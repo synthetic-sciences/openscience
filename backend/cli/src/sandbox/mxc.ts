@@ -248,7 +248,8 @@ export namespace Mxc {
       const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim()
       // The first start of new programs can be slow, and about 1 of 100 starts
       // of the bash in Git 2.98.0-rc1 crashes without a word.
-      if ((result.status === null || !output) && tries > 1) return problem(program, argv, readable, tries - 1)
+      if ((result.status === null || !output || output.startsWith(NOT_STARTED)) && tries > 1)
+        return problem(program, argv, readable, tries - 1)
       const reason = result.status === null ? (result.error?.message ?? "it was stopped") : `exit code ${result.status}`
       return `${reason} ${output}`.trim().slice(0, 1000)
     } catch (error) {
@@ -312,6 +313,43 @@ export namespace Mxc {
     return { release }
   }
 
+  /** What `wxc-exec` writes, with exit code 66, when Windows could not load the program. */
+  const NOT_STARTED = "The target executable exited with STATUS_DLL_INIT_FAILED"
+
+  /**
+   * Run `wxc-exec` for a bash, and run it once more when the bash did not start.
+   * About 1 of 400 starts of the bash in Git 2.98.0-rc1 ends that way. Nothing
+   * of the command ran then: the message of `wxc-exec` is all there is.
+   */
+  export async function start(command: string[], tries = 2): Promise<number> {
+    const child = spawn(command[0]!, command.slice(1), { stdio: ["inherit", "inherit", "pipe"], windowsHide: true })
+    // Written at once, so nothing is lost when the launcher exits.
+    const write = (chunk: Buffer) => {
+      try {
+        for (let rest = chunk; rest.length;) rest = rest.subarray(fs.writeSync(2, rest))
+      } catch {
+        // Nobody reads the errors any more.
+      }
+    }
+    const state: { held?: Buffer } = { held: Buffer.alloc(0) }
+    child.stderr!.on("data", (chunk: Buffer) => {
+      if (!state.held) return write(chunk)
+      state.held = Buffer.concat([state.held, chunk])
+      const text = state.held.toString().trimStart()
+      if (text.startsWith(NOT_STARTED) || NOT_STARTED.startsWith(text)) return
+      write(state.held)
+      state.held = undefined
+    })
+    const code = await new Promise<number>((resolve, reject) => {
+      child.once("error", reject)
+      child.once("close", (value) => resolve(value ?? 1))
+    })
+    if (code === 66 && tries > 1 && state.held?.toString().trimStart().startsWith(NOT_STARTED))
+      return start(command, tries - 1)
+    if (state.held) write(state.held)
+    return code
+  }
+
   /** The hidden launcher: start the program of a launch file in the sandbox and
    * return its exit code. It never starts the program in another way. */
   export async function run(file: string): Promise<number> {
@@ -322,7 +360,11 @@ export namespace Mxc {
     try {
       // In a terminal, Ctrl+C is for the program. The launcher stays until it ends.
       process.on("SIGINT", () => {})
-      const child = spawn(launch.program, ["--config", target], { stdio: "inherit", windowsHide: true })
+      const command = [launch.program, "--config", target]
+      // A terminal must stay the terminal of the program, so its errors cannot be read here.
+      if (win.basename(launch.argv[0] ?? "").toLowerCase() === "bash.exe" && !process.stderr.isTTY)
+        return await start(command)
+      const child = spawn(command[0]!, command.slice(1), { stdio: "inherit", windowsHide: true })
       return await new Promise<number>((resolve, reject) => {
         child.once("error", reject)
         child.once("exit", (code) => resolve(code ?? 1))
