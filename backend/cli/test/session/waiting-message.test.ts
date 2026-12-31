@@ -390,6 +390,9 @@ test.each([
           providerID: model.providerID,
           time: { created: Date.now() },
         }
+        // An earlier crash cut off an answer to the same question.
+        await Session.updateMessage(open)
+        open.id = Identifier.ascending("message")
         await Session.updateMessage(open)
         await Session.updatePart({
           id: Identifier.ascending("part"),
@@ -408,17 +411,17 @@ test.each([
         )
         await until("the turn to end", () => !SessionPrompt.activeController(session.id))
         expect(fake.requests).toHaveLength(1)
-        const [first] = (await turn(session.id, "First question.")).replies
-        expect(first.info.error?.name).toBe("MessageAbortedError")
-        expect(first.info.time.completed).toBeGreaterThan(0)
-        expect(first.parts.map((part) => part.type === "text" && part.text)).toEqual(["The first half of"])
+        const { replies } = await turn(session.id, "First question.")
+        expect(replies.map((reply) => reply.info.error?.name)).toEqual(["MessageAbortedError", "MessageAbortedError"])
+        expect(replies.every((reply) => reply.info.time.completed)).toBe(true)
+        expect(replies[1].parts.map((part) => part.type === "text" && part.text)).toEqual(["The first half of"])
       },
     })
   },
   20_000,
 )
 
-test("a restart that answers the same question again marks the cut-off text", async () => {
+test("a restart that answers the same question again marks each cut-off text", async () => {
   using fake = provider(() => answer("The whole answer"))
   await using tmp = await tmpdir({ git: true, config: fake.config })
   await Instance.provide({
@@ -433,28 +436,31 @@ test("a restart that answers the same question again marks the cut-off text", as
         noReply: true,
         parts: [{ type: "text", text: "First question." }],
       })
-      const open = Identifier.ascending("message")
-      await Session.updateMessage({
-        id: open,
-        sessionID: session.id,
-        role: "assistant",
-        parentID: asked.info.id,
-        mode: "research",
-        agent: "research",
-        path: { cwd: tmp.path, root: tmp.path },
-        cost: 0,
-        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-        modelID: model.modelID,
-        providerID: model.providerID,
-        time: { created: Date.now() },
-      })
-      await Session.updatePart({
-        id: Identifier.ascending("part"),
-        messageID: open,
-        sessionID: session.id,
-        type: "text",
-        text: "The first half of",
-      })
+      // Two crashes: the first restart was cut off too.
+      for (const text of ["The first", "The first half of"]) {
+        const open = Identifier.ascending("message")
+        await Session.updateMessage({
+          id: open,
+          sessionID: session.id,
+          role: "assistant",
+          parentID: asked.info.id,
+          mode: "research",
+          agent: "research",
+          path: { cwd: tmp.path, root: tmp.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          modelID: model.modelID,
+          providerID: model.providerID,
+          time: { created: Date.now() },
+        })
+        await Session.updatePart({
+          id: Identifier.ascending("part"),
+          messageID: open,
+          sessionID: session.id,
+          type: "text",
+          text,
+        })
+      }
       expect(await SessionPrompt.resumeInterrupted()).toEqual([session.id])
       await until("the model call", () => fake.requests.length === 1)
       await until("the turn to end", () => !SessionPrompt.activeController(session.id))
@@ -462,9 +468,10 @@ test("a restart that answers the same question again marks the cut-off text", as
       const { replies } = await turn(session.id, "First question.")
       expect(replies.map((reply) => [reply.info.finish, reply.info.error?.name])).toEqual([
         [undefined, "MessageAbortedError"],
+        [undefined, "MessageAbortedError"],
         ["stop", undefined],
       ])
-      expect(replies[0].info.time.completed).toBeGreaterThan(0)
+      expect(replies.every((reply) => reply.info.time.completed)).toBe(true)
     },
   })
 }, 20_000)

@@ -1056,10 +1056,20 @@ export namespace SessionPrompt {
   /** Say that an answer was cut off when a newer message waits: the loop answers
    * that message, and never comes back to the open answer. */
   async function closeCutOffAnswer(messages: MessageV2.WithParts[]) {
-    const last = unfinished(messages)
-    if (!last || messages.at(-1)?.info.role !== "user") return false
-    await closeCutOff(last)
+    const answers = cutOffAnswers(messages)
+    if (!answers.length || messages.at(-1)?.info.role !== "user") return false
+    for (const answer of answers) await closeCutOff(answer)
     return true
+  }
+
+  /** The newest open answer, and those that earlier crashes left open for the same question. */
+  function cutOffAnswers(messages: MessageV2.WithParts[]) {
+    const last = unfinished(messages)
+    return messages.flatMap(({ info }) =>
+      last && info.role === "assistant" && info.parentID === last.parentID && !info.time.completed && !info.error
+        ? [info]
+        : [],
+    )
   }
 
   async function closeCutOff(answer: MessageV2.Assistant) {
@@ -1145,7 +1155,7 @@ export namespace SessionPrompt {
     const reconciled = cut ? await Session.messages({ sessionID }) : toolsReconciled
     // This turn answers its question again. An error on the newest answer ends
     // the loop, so it is closed only when the new answer is saved.
-    let reopened = unfinished(reconciled)
+    let reopened = cutOffAnswers(reconciled)
     const continued = await recoverTaskContinuation(reconciled)
     const taskDurable = continued ? await Session.messages({ sessionID }) : reconciled
     const preflight = await recoverPreflightContinuation(taskDurable)
@@ -2325,8 +2335,8 @@ export namespace SessionPrompt {
           model,
         })
         .finally(() => dispatched())
-      if (reopened) await closeCutOff(reopened)
-      reopened = undefined
+      for (const answer of reopened) await closeCutOff(answer)
+      reopened = []
       // The final budgeted child turn is a structured partial outcome, not a
       // normal completion. Persist that fact instead of relying on the model
       // to repeat the MAX_STEPS prose correctly.
