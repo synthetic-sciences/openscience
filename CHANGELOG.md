@@ -25,7 +25,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
 - On Windows, R cells return their result. Before, each cell ended with "Cell execution timed out".
 - On Windows, Prettier, Biome and the TypeScript language server of a project also start when the path of the project has a space.
-- On Windows, the Sandbox settings warn when the service `WebClient` runs, because a command could use it to reach the network. On an ARM computer, about 1 of 100 commands crashes before it starts; OpenScience starts it again. A command that crashes later now says so.
+- On Windows, the Sandbox settings warn when the service `WebClient` runs, because a command could use it to reach the network. A small share of the starts of Git Bash crashes before the command begins; OpenScience then starts it again. A command that crashes later now says so.
 - On Windows, Ctrl+C in the Terminal tab stops the running program and no longer closes the terminal.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 - On Windows, OpenScience reads the Git state of a project again, so a reviewed report can be finalized and commits can be published to GitHub. Before, each of these Git commands failed.
