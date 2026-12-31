@@ -341,7 +341,7 @@ except OSError as error:
     !!python.results[0]?.includes("REFUSED") && !python.results[0].includes("PRIVATE-TEXT"),
   )
   check("the notebook keeps its state", !!python.results[1]?.includes("STATE True"), short(python.results[1]))
-  if (!Bun.which("Rscript")) return console.log("  SKIP  R is not installed")
+  // OpenScience downloads its own R when it is not there yet.
   const r = await tools(
     "r",
     [
@@ -433,6 +433,126 @@ await test("7 a formatter cannot leave the sandbox", async (check) => {
   check("the file was written", await exists(path.join(r.project, "a.js")), short(r.results[0]))
   check("nothing got out", !(await exists(escaped)))
   check("the formatter ran", await exists(path.join(r.project, "formatted.txt")))
+})
+
+await test("8 the terminal and the Stop button", async (check) => {
+  const project = path.join(work, "server", "my project")
+  await fs.mkdir(project, { recursive: true })
+  await Bun.spawn(["git", "init", "-q"], { cwd: project }).exited
+  const { server, errors } = model((t) =>
+    t.tools.length
+      ? { text: "END" }
+      : bash('echo x > started.txt; for i in $(seq 200); do date > "beat.txt"; sleep 1; done; echo x > late.txt'),
+  )
+  await Bun.write(
+    path.join(home, "config", "openscience.json"),
+    JSON.stringify({
+      model: "fake/m",
+      permission: { bash: "allow" },
+      sandbox: { enabled: true, network: "deny", onUnavailable: "error" },
+      provider: {
+        fake: {
+          name: "F",
+          npm: "@ai-sdk/openai-compatible",
+          env: [],
+          options: { apiKey: "x", baseURL: `http://127.0.0.1:${server.port}/v1` },
+          models: { m: { name: "m", tool_call: true, limit: { context: 200000, output: 8000 } } },
+        },
+      },
+    }),
+  )
+  const log = Bun.file(path.join(results, "server.log")).writer()
+  const child = Bun.spawn([program, "serve", "--port", "0", "--print-logs"], {
+    cwd: project,
+    env: environment,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  let text = ""
+  const read = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder()
+    for await (const chunk of stream) {
+      const part = decoder.decode(chunk, { stream: true })
+      text += part
+      log.write(part)
+    }
+  }
+  void read(child.stdout)
+  void read(child.stderr)
+  const until = async (done: () => unknown, limit: number) => {
+    for (const end = Date.now() + limit; Date.now() < end; await sleep(200)) if (await done()) return true
+    return false
+  }
+  try {
+    await until(() => /listening on http:\/\/\S+/.test(text), 60_000)
+    const url = text.match(/listening on (http:\/\/[^\s/]+)/)?.[1]
+    if (!url) throw new Error("the server did not start: " + text.slice(-500))
+    const call = async (route: string, body?: object) => {
+      const response = await fetch(`${url}${route}?directory=${encodeURIComponent(project)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-openscience-directory": encodeURIComponent(project) },
+        body: JSON.stringify(body ?? {}),
+      })
+      const answer = await response.text()
+      if (!response.ok) throw new Error(`${route}: ${response.status} ${answer.slice(0, 400)}`)
+      return answer ? JSON.parse(answer) : undefined
+    }
+    const session = await call("/session", { workspace: "project" })
+    const pty = await call("/pty", { sessionID: session.id }).catch((error) => String(error))
+    check("the terminal starts", typeof pty !== "string", typeof pty === "string" ? pty : pty.command)
+    if (typeof pty !== "string") {
+      let screen = ""
+      const socket = new WebSocket(
+        `${url.replace("http", "ws")}/pty/${pty.id}/connect?directory=${encodeURIComponent(project)}`,
+      )
+      socket.onmessage = (event) => void (screen += String(event.data))
+      await until(() => screen.length > 0, 20_000)
+      await sleep(2000)
+      const shell = path.basename(pty.command).toLowerCase()
+      const type = (line: string) => socket.send(line + "\r")
+      type(
+        shell.startsWith("cmd")
+          ? "set /a 1300+37"
+          : shell.includes("sh") && !/powershell|pwsh/.test(shell)
+            ? "echo $((1300+37))"
+            : "echo $(1300+37)",
+      )
+      check(
+        "the terminal runs a command",
+        await until(() => screen.includes("1337"), 20_000),
+        short(screen.slice(-200)),
+      )
+      socket.close()
+    }
+    await call(`/session/${session.id}/prompt_async`, { parts: [{ type: "text", text: "LEADTASK go" }] })
+    const beat = () =>
+      fs.stat(path.join(project, "beat.txt")).then(
+        (x) => x.mtimeMs,
+        () => 0,
+      )
+    const approve = async () => {
+      const waiting: any[] = await fetch(`${url}/permission?directory=${encodeURIComponent(project)}`).then((x) =>
+        x.json(),
+      )
+      for (const { id } of waiting) await call(`/permission/${id}/reply`, { reply: "once" })
+      return beat()
+    }
+    check("a long command starts", await until(approve, 60_000))
+    const begin = Date.now()
+    await call(`/session/${session.id}/abort`)
+    const took = Date.now() - begin
+    await sleep(2500)
+    const last = await beat()
+    await sleep(4000)
+    check("Stop ends the command", last > 0 && last === (await beat()), `${took} ms`)
+  } finally {
+    child.kill()
+    await child.exited
+    server.stop(true)
+    if (errors.length) console.log(errors.join("\n"))
+    await log.end()
+  }
 })
 
 const failed = report.filter((x) => !x.ok).length

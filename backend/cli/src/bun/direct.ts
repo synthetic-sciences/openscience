@@ -21,8 +21,8 @@ export async function direct(args: string[], folder: string, platform = process.
     const relative = typeof bin === "string" ? bin : bin?.[path.basename(name)]
     if (typeof relative !== "string") continue
     // The package chooses this name, and its folder can become readable.
-    const program = path.join(path.dirname(file), relative)
-    if (await Instance.containsCanonicalPath(program)) return [program, ...rest]
+    const program = await Filesystem.canonical(path.join(path.dirname(file), relative))
+    if (program && (await Instance.containsCanonicalPath(program))) return [program, ...rest]
   }
   return args
 }
