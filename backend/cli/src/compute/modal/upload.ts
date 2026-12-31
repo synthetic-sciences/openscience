@@ -1,6 +1,7 @@
 import { constants as FS } from "node:fs"
 import fs, { type FileHandle } from "node:fs/promises"
 import path from "node:path"
+import { FileIdentity } from "../../file/identity"
 import { SafeDirectoryIO } from "../../file/safe-directory-io"
 
 export namespace ModalUpload {
@@ -107,7 +108,7 @@ export namespace ModalUpload {
         ) {
           throw changed(file, label)
         }
-        await SafeDirectoryIO.confirm(expected, info)
+        await SafeDirectoryIO.confirm(expected, await FileIdentity.stat(handle))
         const snapshot = {
           size: info.size,
           dev: info.dev,

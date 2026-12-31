@@ -116,4 +116,6 @@ jobs:
           export OPENSCIENCE_GIT_BASH_PATH
           bun test --timeout 60000 test/sandbox/git-guard.test.ts test/sandbox/git-identity.test.ts \
             test/sandbox/run-paths.test.ts test/sandbox/run-paths-record.test.ts test/sandbox/host-path.test.ts \
-            test/sandbox/egress-sandbox.test.ts test/file/artifacts.test.ts test/server/github-publication.test.ts
+            test/sandbox/egress-sandbox.test.ts test/file/artifacts.test.ts test/server/github-publication.test.ts \
+            test/compute/modal-plan.test.ts test/compute/ssh-plan.test.ts \
+            test/science/capability-validation.test.ts

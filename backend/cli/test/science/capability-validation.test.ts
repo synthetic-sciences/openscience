@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { JobBroker } from "../../src/compute/job-broker"
 import { Instance } from "../../src/project/instance"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { CapabilityRegistry } from "../../src/science/capability/registry"
 import { CapabilityValidationTesting, validateCapabilitySmoke } from "../../src/science/capability/validation"
 import { SessionFilesystem } from "../../src/session/filesystem"
@@ -181,6 +182,28 @@ describe("scientific capability smoke validation", () => {
       expect(valid.metrics).toEqual({ x: 3, objective: 2 })
       expect(valid.artifacts[0]?.sha256).toBe(job.artifacts![0]!.sha256)
       expect(await fs.readFile(resultPath, "utf8")).toContain('"objective":99')
+    })
+  })
+
+  test("accepts evidence in a run that hides a path", async () => {
+    await withValidationFixture(async ({ workspace, resultPath, result, manifest, binding, job, sessionID }) => {
+      const hidden = path.join(workspace, "private")
+      await fs.mkdir(hidden)
+      // Windows gives some files an ID that a JavaScript number cannot hold.
+      for (const index of Array(process.platform === "win32" ? 2_000 : 0).keys()) {
+        const file = path.join(hidden, String(index))
+        await fs.writeFile(file, result)
+        if (Number.isSafeInteger((await fs.stat(file)).ino)) continue
+        await fs.rename(file, resultPath)
+        break
+      }
+      RunPaths.set({ hide: ["private"] }, workspace)
+      try {
+        const valid = await validateCapabilitySmoke({ manifest, job, sessionID, expectedBinding: binding })
+        expect(valid.metrics).toEqual({ x: 3, objective: 2 })
+      } finally {
+        RunPaths.reset()
+      }
     })
   })
 
