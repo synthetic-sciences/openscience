@@ -560,7 +560,8 @@
       margin-top: 8px;
     }
 
-    > [data-slot="session-turn-stop"] [data-slot="session-turn-stop-note"] {
+    > [data-slot="session-turn-stop"] [data-slot="session-turn-stop-note"],
+    > [data-slot="trace-entry"] > [data-slot="session-turn-stop-note"] {
       margin: 0;
       color: var(--text-weaker);
       font-size: var(--font-size-medium);

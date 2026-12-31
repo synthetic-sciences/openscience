@@ -1058,14 +1058,18 @@ export namespace SessionPrompt {
   async function closeCutOffAnswer(messages: MessageV2.WithParts[]) {
     const last = unfinished(messages)
     if (!last || messages.at(-1)?.info.role !== "user") return false
+    await closeCutOff(last)
+    return true
+  }
+
+  async function closeCutOff(answer: MessageV2.Assistant) {
     await Session.updateMessage({
-      ...last,
+      ...answer,
       error: new MessageV2.AbortedError({
         message: "OpenScience stopped before this answer was finished.",
       }).toObject(),
-      time: { ...last.time, completed: Date.now() },
+      time: { ...answer.time, completed: Date.now() },
     })
-    return true
   }
 
   function pendingTaskContinuation(messages: MessageV2.WithParts[]) {
@@ -1139,6 +1143,9 @@ export namespace SessionPrompt {
     const toolsReconciled = interruptedTools ? await Session.messages({ sessionID }) : taskReconciled
     const cut = await closeCutOffAnswer(taskReconciled)
     const reconciled = cut ? await Session.messages({ sessionID }) : toolsReconciled
+    // This turn answers its question again. An error on the newest answer ends
+    // the loop, so it is closed only when the new answer is saved.
+    let reopened = unfinished(reconciled)
     const continued = await recoverTaskContinuation(reconciled)
     const taskDurable = continued ? await Session.messages({ sessionID }) : reconciled
     const preflight = await recoverPreflightContinuation(taskDurable)
@@ -2318,6 +2325,8 @@ export namespace SessionPrompt {
           model,
         })
         .finally(() => dispatched())
+      if (reopened) await closeCutOff(reopened)
+      reopened = undefined
       // The final budgeted child turn is a structured partial outcome, not a
       // normal completion. Persist that fact instead of relying on the model
       // to repeat the MAX_STEPS prose correctly.

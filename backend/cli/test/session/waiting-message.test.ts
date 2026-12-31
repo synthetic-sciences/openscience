@@ -418,6 +418,57 @@ test.each([
   20_000,
 )
 
+test("a restart that answers the same question again marks the cut-off text", async () => {
+  using fake = provider(() => answer("The whole answer"))
+  await using tmp = await tmpdir({ git: true, config: fake.config })
+  await Instance.provide({
+    directory: tmp.path,
+    init,
+    fn: async () => {
+      const session = await Session.create({ workspace: "project" })
+      const asked = await SessionPrompt.prompt({
+        sessionID: session.id,
+        model,
+        agent: "research",
+        noReply: true,
+        parts: [{ type: "text", text: "First question." }],
+      })
+      const open = Identifier.ascending("message")
+      await Session.updateMessage({
+        id: open,
+        sessionID: session.id,
+        role: "assistant",
+        parentID: asked.info.id,
+        mode: "research",
+        agent: "research",
+        path: { cwd: tmp.path, root: tmp.path },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        modelID: model.modelID,
+        providerID: model.providerID,
+        time: { created: Date.now() },
+      })
+      await Session.updatePart({
+        id: Identifier.ascending("part"),
+        messageID: open,
+        sessionID: session.id,
+        type: "text",
+        text: "The first half of",
+      })
+      expect(await SessionPrompt.resumeInterrupted()).toEqual([session.id])
+      await until("the model call", () => fake.requests.length === 1)
+      await until("the turn to end", () => !SessionPrompt.activeController(session.id))
+      expect(fake.requests).toHaveLength(1)
+      const { replies } = await turn(session.id, "First question.")
+      expect(replies.map((reply) => [reply.info.finish, reply.info.error?.name])).toEqual([
+        [undefined, "MessageAbortedError"],
+        ["stop", undefined],
+      ])
+      expect(replies[0].info.time.completed).toBeGreaterThan(0)
+    },
+  })
+}, 20_000)
+
 test("a crash during a direct shell command closes it without a model call", async () => {
   using fake = provider(() => answer("Nobody asked"))
   await using tmp = await tmpdir({ git: true, config: fake.config })
