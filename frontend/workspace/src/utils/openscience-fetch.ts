@@ -20,7 +20,7 @@ function projectID(value: string | undefined) {
   throw new Error("Project request requires an opaque project selector.")
 }
 
-function directory(value: string) {
+export function directoryHeader(value: string) {
   return /[^\x00-\x7F]/.test(value) ? encodeURIComponent(value) : value
 }
 
@@ -54,7 +54,7 @@ export function createProjectRequest(input: {
     headers.set("x-openscience-project", projectID(input.projectID()))
     const root = input.directory()
     headers.delete("x-openscience-directory")
-    if (root) headers.set("x-openscience-directory", directory(root))
+    if (root) headers.set("x-openscience-directory", directoryHeader(root))
     return input.fetch()(target(path, query), {
       ...init,
       headers,

@@ -98,4 +98,38 @@ describe("skill roots", () => {
       await fs.rm(pack, { recursive: true, force: true })
     }
   })
+
+  test("a project folder adds to the personal folders, and the project file holds only its own", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await using other = await tmpdir({ git: true })
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-skill-pack-"))
+    const [first, own, later] = ["first", "own", "later"].map((name) => path.join(base, name))
+    const within = <T>(directory: string, fn: () => Promise<T>) =>
+      Instance.provide({ directory, init: trustProject, fn })
+    const listed = (directory: string) =>
+      within(directory, async () =>
+        (await Skill.roots()).roots.flatMap((root) => (root.path.startsWith(base) ? [path.basename(root.path)] : [])),
+      )
+    try {
+      for (const root of [first, own, later])
+        await writeSkill(root, path.basename(root), path.basename(root), "A skill.")
+      await within(tmp.path, () => Skill.addRoot(first, { persist: "global" }))
+      await within(tmp.path, () => Skill.addRoot(own, { persist: "project" }))
+      const file = await Bun.file(path.join(tmp.path, "openscience.jsonc")).text()
+      expect(file).toContain(own)
+      expect(file).not.toContain(first)
+      // As the page does after each change.
+      expect(await listed(tmp.path)).toEqual(["first", "own"])
+
+      await within(other.path, () => Skill.addRoot(later, { persist: "global" }))
+      expect(await listed(tmp.path)).toEqual(["first", "later", "own"])
+      expect(await listed(other.path)).toEqual(["first", "later"])
+
+      await within(tmp.path, () => Skill.removeRoot(own, { persist: "project" }))
+      expect(await listed(tmp.path)).toEqual(["first", "later"])
+    } finally {
+      await within(tmp.path, () => Config.updateGlobal({ skills: { paths: [] } }))
+      await fs.rm(base, { recursive: true, force: true })
+    }
+  })
 })

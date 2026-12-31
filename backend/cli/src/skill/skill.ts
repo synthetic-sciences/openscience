@@ -684,7 +684,9 @@ export namespace Skill {
     }
     if (options.persist) {
       const current =
-        options.persist === "global" ? (await Config.getGlobal()).skills?.paths : (await Config.get()).skills?.paths
+        options.persist === "global"
+          ? (await Config.getGlobal()).skills?.paths
+          : (await Config.getProject()).skills?.paths
       const paths = [...(current ?? []), resolved]
       if (options.persist === "global") await Config.updateGlobal({ skills: { paths } })
       else await Config.update({ skills: { paths } })
@@ -704,7 +706,9 @@ export namespace Skill {
     let persisted = false
     if (options.persist) {
       const current =
-        options.persist === "global" ? (await Config.getGlobal()).skills?.paths : (await Config.get()).skills?.paths
+        options.persist === "global"
+          ? (await Config.getGlobal()).skills?.paths
+          : (await Config.getProject()).skills?.paths
       const paths = (current ?? []).filter((item) => resolveRoot(item) !== resolved)
       if (paths.length !== (current ?? []).length) {
         persisted = true

@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { projectPathname, projectSegment } from "../src/utils/project-route"
 import { test, expect } from "./fixtures"
-import { openSettings } from "./utils"
+import { createSdk, openSettings, promptSelector, trustProject } from "./utils"
 
 async function openSkills(page: import("@playwright/test").Page) {
   // Skills live in the settings dialog now, not a top-level tab.
@@ -181,4 +186,54 @@ test("skills can be authored from scratch", async ({ page, gotoSession }) => {
       .locator("code"),
   ).toHaveText(`/${name}`)
   await expect(dialog.getByRole("button", { name: `Edit ${name}`, exact: true })).toBeAttached()
+})
+
+test("a local folder kept for a project belongs to the open project", async ({ page, directory }) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-skill-folder-"))
+  // Not the project where the server started, which hides a request without a project.
+  const root = path.join(base, "project")
+  const pack = path.join(base, "pack")
+  const name = `folder-skill-${Date.now()}`
+  await fs.mkdir(path.join(pack, name), { recursive: true })
+  await fs.writeFile(
+    path.join(pack, name, "SKILL.md"),
+    `---\nname: ${name}\ndescription: From a local folder\n---\n\nUse it.\n`,
+  )
+  await fs.mkdir(root)
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.org", ...args], { cwd: root })
+  git("init", "-q")
+  git("commit", "-q", "--allow-empty", "-m", "start")
+  const sdk = createSdk(root)
+  const listed = async (client: ReturnType<typeof createSdk>) =>
+    ((await client.app.skills()).data ?? []).some((skill) => skill.name === name)
+  try {
+    const project = (await sdk.project.current()).data!
+    await trustProject(sdk, root)
+    await page.goto(projectPathname(projectSegment(project, root)))
+    await expect(page.locator(promptSelector)).toBeVisible()
+
+    const dialog = await openSkills(page)
+    await dialog.getByRole("button", { name: "Add skill", exact: true }).click()
+    await dialog.getByRole("menuitem", { name: "Add a local folder" }).click()
+    await dialog.getByLabel("Folder path").fill(pack)
+    await dialog.getByLabel("How long to keep this folder").selectOption("project")
+    // The page must stay on screen while it reads the list again.
+    await page.route(/\/(skill|settings\/skills\/paths)$/, async (route) => {
+      if (route.request().method() === "GET") await new Promise((resolve) => setTimeout(resolve, 300))
+      await route.continue()
+    })
+    await dialog.getByRole("button", { name: "Add folder", exact: true }).click()
+    await expect(dialog.getByRole("listitem").filter({ hasText: "From a local folder" })).toBeVisible()
+    expect(await listed(sdk)).toBe(true)
+    expect(await listed(createSdk(directory))).toBe(false)
+
+    await dialog.getByRole("button", { name: /^Sources \d+ folders?/ }).click()
+    await dialog.getByRole("button", { name: `Remove ${pack}` }).click()
+    await expect(dialog.getByRole("button", { name: `Remove ${pack}` })).toBeHidden()
+    expect(await listed(sdk)).toBe(false)
+    expect((await sdk.config.get()).data?.skills?.paths ?? []).not.toContain(pack)
+  } finally {
+    await fs.rm(base, { recursive: true, force: true })
+  }
 })

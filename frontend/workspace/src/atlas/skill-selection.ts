@@ -64,6 +64,6 @@ export function selectedSkills<T extends CatalogSkill & { category?: string; ori
   })
 }
 
-export function skillCatalogKey(server: string) {
-  return `openscience.skills.catalog.v2:${encodeURIComponent(server.replace(/\/+$/, ""))}`
+export function skillCatalogKey(server: string, project = "") {
+  return `openscience.skills.catalog.v2:${encodeURIComponent(server.replace(/\/+$/, ""))}:${encodeURIComponent(project)}`
 }

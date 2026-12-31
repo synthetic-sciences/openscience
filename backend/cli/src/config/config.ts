@@ -80,6 +80,9 @@ export namespace Config {
     if (target.instructions && source.instructions) {
       merged.instructions = Array.from(new Set([...target.instructions, ...source.instructions]))
     }
+    if (target.skills?.paths && source.skills?.paths) {
+      merged.skills = { ...merged.skills, paths: Array.from(new Set([...target.skills.paths, ...source.skills.paths])) }
+    }
     return merged
   }
 
@@ -1962,6 +1965,13 @@ export namespace Config {
 
   export async function getGlobal() {
     return global()
+  }
+
+  /** The project config file as written, without the personal config beneath it. */
+  export async function getProject(): Promise<Info> {
+    const filepath = projectConfigFile()
+    const file = Bun.file(filepath)
+    return (await file.exists()) ? rawConfig(await file.text(), filepath) : {}
   }
 
   export async function update(config: Info) {
