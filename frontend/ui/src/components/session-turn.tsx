@@ -70,7 +70,7 @@ import {
   type TraceRow,
 } from "./trace-rows"
 import { liveActivity } from "./session-turn-live"
-import { cutOffNote, recoverable, turnError } from "./session-turn-error"
+import { cutOffNote, recoverable, turnError, wholeAnswers } from "./session-turn-error"
 import { Collapsible } from "./collapsible"
 import { Markdown, MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
 
@@ -859,7 +859,7 @@ export function SessionTurn(
   })
 
   const response = createMemo(() =>
-    responseText(assistantMessages().flatMap((message) => data.store.part[message.id] ?? emptyParts)),
+    responseText(wholeAnswers(assistantMessages()).flatMap((message) => data.store.part[message.id] ?? emptyParts)),
   )
   const messageDiffs = createMemo(() => message()?.summary?.diffs ?? emptyDiffs)
   const hasDiffs = createMemo(() => messageDiffs().length > 0)

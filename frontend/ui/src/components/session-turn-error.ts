@@ -23,3 +23,8 @@ export function cutOffNote(message: AssistantMessage, newest?: string) {
   const display = sessionErrorDisplay(message.error)
   return display.reason === "interrupted" ? display.message : undefined
 }
+
+/** The answers to copy: a newer one repeats the text of a cut-off one. */
+export function wholeAnswers(messages: AssistantMessage[]) {
+  return messages.filter((message) => !cutOffNote(message, messages.at(-1)?.id))
+}
