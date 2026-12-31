@@ -70,7 +70,7 @@ import {
   type TraceRow,
 } from "./trace-rows"
 import { liveActivity } from "./session-turn-live"
-import { recoverable, turnError } from "./session-turn-error"
+import { cutOffNote, recoverable, turnError, wholeAnswers } from "./session-turn-error"
 import { Collapsible } from "./collapsible"
 import { Markdown, MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
 
@@ -426,6 +426,9 @@ function AssistantTrace(props: {
                   })()}
                 >
                   <Part part={value().entry.part} message={value().entry.message} hideCopy />
+                  <Show when={kind === "text" && cutOffNote(value().entry.message, props.messages.at(-1)?.id)}>
+                    {(note) => <p data-slot="session-turn-stop-note">{note()}</p>}
+                  </Show>
                 </div>
               )
             }}
@@ -856,7 +859,7 @@ export function SessionTurn(
   })
 
   const response = createMemo(() =>
-    responseText(assistantMessages().flatMap((message) => data.store.part[message.id] ?? emptyParts)),
+    responseText(wholeAnswers(assistantMessages()).flatMap((message) => data.store.part[message.id] ?? emptyParts)),
   )
   const messageDiffs = createMemo(() => message()?.summary?.diffs ?? emptyDiffs)
   const hasDiffs = createMemo(() => messageDiffs().length > 0)

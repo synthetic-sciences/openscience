@@ -61,6 +61,9 @@ type Hit = { path: string; directory?: string; project?: string; body?: Record<s
 function createFakeServer(projects: Project[], provider?: (directory?: string) => Promise<Response> | Response) {
   const hits: Hit[] = []
   const broken = new Set<string>()
+  // What the server is doing now. A project can load twice at the start, so a
+  // reply must report what an event already told.
+  const live: Record<string, unknown> = { "/session/status": {}, "/permission": [], "/question": [] }
   const encoder = new TextEncoder()
   const events = { controller: undefined as ReadableStreamDefaultController<Uint8Array> | undefined }
   const frame = (event: unknown) => encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
@@ -110,7 +113,6 @@ function createFakeServer(projects: Project[], provider?: (directory?: string) =
       case "/global/config":
       case "/config":
       case "/provider/auth":
-      case "/session/status":
       case "/mcp":
         return json({})
       case "/agent":
@@ -118,9 +120,11 @@ function createFakeServer(projects: Project[], provider?: (directory?: string) =
       case "/skill":
       case "/session":
       case "/lsp":
+        return json([])
+      case "/session/status":
       case "/permission":
       case "/question":
-        return json([])
+        return json(live[url.pathname])
       case "/log":
         return json(true)
     }
@@ -132,6 +136,7 @@ function createFakeServer(projects: Project[], provider?: (directory?: string) =
   return {
     hits,
     broken,
+    live,
     fetch,
     emit(payload: unknown, directory = "global") {
       events.controller?.enqueue(frame({ directory, payload }))
@@ -246,6 +251,59 @@ describe("project bootstrap", () => {
     },
   )
 
+  test.each([
+    ["asked", "a new request and a busy session stay when an older reply arrives"],
+    ["answered", "an answered request and an idle session stay gone when an older reply arrives"],
+  ] as const)("while the project loads, %s: %s", async (change) => {
+    const request = (id: string) => ({ id, sessionID: "ses_a" })
+    const asked = change === "asked"
+    const state = (busy: boolean, open: string[]) => ({
+      "/session/status": busy ? { ses_a: { type: "busy" } } : {},
+      "/permission": open.map((id) => request(`per_${id}`)),
+      "/question": open.map((id) => request(`que_${id}`)),
+    })
+    const fake = createFakeServer(projects)
+    Object.assign(fake.live, state(!asked, asked ? ["1"] : ["1", "2"]))
+    // The replies are written now, and reach the page after the events.
+    const held: Array<() => void> = []
+    const hold = { on: true }
+    const sync = mount((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const reply = await fake.fetch(input, init)
+      const path = new URL(input instanceof Request ? input.url : input).pathname
+      if (hold.on && path in fake.live) await new Promise<void>((resolve) => held.push(resolve))
+      return reply
+    }) as typeof globalThis.fetch)
+    await until(() => !!sync())
+    const app = sync()!
+    // Past the start of the app, which can load an open project a second time.
+    await until(() => app.ready)
+    await settle(100)
+    const [store] = app.child("/research/a", { projectID: "prj_a" })
+    await until(() => held.length === 3)
+
+    Object.assign(fake.live, state(asked, asked ? ["1", "2"] : ["1"]))
+    const emit = (type: string, properties: object) => fake.emit({ type, properties }, "/research/a")
+    emit("session.status", { sessionID: "ses_a", status: { type: asked ? "busy" : "idle" } })
+    for (const [kind, id] of [
+      ["permission", "per_2"],
+      ["question", "que_2"],
+    ]) {
+      if (asked) emit(`${kind}.asked`, request(id))
+      else emit(`${kind}.replied`, { sessionID: "ses_a", requestID: id })
+    }
+    await until(() => store.session_status.ses_a?.type === (asked ? "busy" : "idle"))
+    await settle(50)
+
+    hold.on = false
+    for (const release of held) release()
+    await until(() => store.status === "complete")
+    expect(held).toHaveLength(3)
+    expect(store.session_status.ses_a?.type).toBe(asked ? "busy" : "idle")
+    // The reply still brings what was open before the page listened.
+    expect(store.permission.ses_a.map((item) => item.id)).toEqual(asked ? ["per_1", "per_2"] : ["per_1"])
+    expect(store.question.ses_a.map((item) => item.id)).toEqual(asked ? ["que_1", "que_2"] : ["que_1"])
+  })
+
   test("a project route bootstraps only the active project, through catalog refreshes and reconnects", async () => {
     const fake = createFakeServer(projects)
     const sync = mount(fake.fetch)
@@ -325,6 +383,7 @@ describe("project bootstrap", () => {
     const [store] = app.child("/research/a", { projectID: "prj_a" })
     await until(() => app.ready && store.status === "complete")
 
+    fake.live["/session/status"] = { ses_busy: { type: "busy" } }
     fake.emit(
       { type: "session.status", properties: { sessionID: "ses_busy", status: { type: "busy" } } },
       "/research/a",
@@ -333,6 +392,7 @@ describe("project bootstrap", () => {
 
     // The server finished the turn while the stream was down, so its status
     // list (busy sessions only) comes back empty on reconnect.
+    fake.live["/session/status"] = {}
     fake.emit({ type: "server.connected", properties: {} })
     await until(() => store.session_status["ses_busy"] === undefined)
     expect(store.session_status["ses_busy"]).toBeUndefined()

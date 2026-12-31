@@ -1,4 +1,4 @@
-import { test, expect, mock, beforeEach, spyOn } from "bun:test"
+import { afterAll, test, expect, mock, beforeEach, spyOn } from "bun:test"
 import * as OpenUrl from "../../src/util/open-url"
 
 const auth = await import("@modelcontextprotocol/sdk/client/auth.js")
@@ -120,6 +120,9 @@ mock.module("@modelcontextprotocol/sdk/client/auth.js", () => ({
   ...auth,
   UnauthorizedError: MockUnauthorizedError,
 }))
+
+// The port is fixed: another test process may wait for it.
+afterAll(() => McpOAuthCallback.stop())
 
 beforeEach(() => {
   openShouldFail = false

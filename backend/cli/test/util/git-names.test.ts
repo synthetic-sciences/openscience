@@ -1,6 +1,7 @@
 import { $ } from "bun"
 import { expect, test } from "bun:test"
 import fs from "fs"
+import os from "os"
 import path from "path"
 import { File } from "../../src/file"
 import { Instance } from "../../src/project/instance"
@@ -19,7 +20,10 @@ test.skipIf(process.platform === "win32")("opening a file never has git write to
   expect(fs.readFileSync(kept, "utf8")).toBe("keep")
 })
 
-test.skipIf(process.platform === "win32")("resetting a worktree never reads a branch name as an option", async () => {
+// The test puts the temporary path in a ref name, and git refuses a part of a
+// ref name that starts with a dot.
+const unnameable = process.platform === "win32" || os.tmpdir().includes("/.")
+test.skipIf(unnameable)("resetting a worktree never reads a branch name as an option", async () => {
   await using tmp = await tmpdir({ git: true })
   await using other = await tmpdir()
   const mark = path.join(other.path, "mark")

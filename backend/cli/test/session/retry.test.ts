@@ -141,13 +141,17 @@ describe("session.retry.delay", () => {
 
   test("sleep clears its pending timer when Stop interrupts backoff", async () => {
     const controller = new AbortController()
+    const started = spyOn(globalThis, "setTimeout")
     const cleared = spyOn(globalThis, "clearTimeout")
     try {
       const pending = SessionRetry.sleep(10_000, controller.signal)
+      // Other work in the process clears timers of its own at any moment.
+      const timer = started.mock.results.at(-1)!.value
       controller.abort()
       await expect(pending).rejects.toMatchObject({ name: "AbortError" })
-      expect(cleared).toHaveBeenCalledTimes(1)
+      expect(cleared.mock.calls.filter(([id]) => id === timer)).toHaveLength(1)
     } finally {
+      started.mockRestore()
       cleared.mockRestore()
     }
   })

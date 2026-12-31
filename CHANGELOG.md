@@ -11,11 +11,15 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - On Windows 11 (version 24H2 or later, with current updates), the agent's commands, notebooks, searches, local compute jobs and local connectors now run in a sandbox, as on macOS and Linux. They reach only the project and the folders you allow, and have no network until you approve it. The options `--sandbox-*` and `--deny` of `openscience run` and **Only listed hosts** work there too. Commands need a Git Bash that works in the sandbox, and Git for Windows before 2.98 does not: run `openscience sandbox setup` once, or choose **Set up** in **Customize → Sandbox**. SECURITY.md lists the known limits.
 
 - A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
+- When OpenScience stops unexpectedly right after a tool finished, the turn now continues after the restart.
+- When OpenScience stops unexpectedly during a check that your request asked for, such as `sh check.sh`, the check now runs after the restart.
+- After a crash, an answer that was cut off while your next message waited now shows as stopped, not as finished. A cut-off text above the new answer to the same question is marked too, and "Copy response" leaves it out.
 - You can now send a message while a direct shell command runs. It is answered when the command ends, and the composer shows Stop in the meantime.
 - After a crash during a direct shell command, OpenScience no longer makes a model call that nobody asked for.
 - "Pause and restart" for an update no longer leaves a message without an answer when the message waited during the final check.
 - When a check that your request asked for needs your approval after the answer is finished, the conversation now shows the card to allow or deny it.
 - When you deny such a check, OpenScience no longer asks for it again in the same turn.
+- An approval card, a question or the Stop button no longer goes away when it appears while the page loads or reconnects. A finished chat no longer looks busy after that.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.

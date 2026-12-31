@@ -874,7 +874,8 @@ describe("files pane", () => {
     const notes = host.querySelector<HTMLButtonElement>('[data-file-row="notes.md"]')
     expect(notes).not.toBeNull()
     notes!.click()
-    for (let attempt = 0; attempt < 20 && !host.querySelector("[data-remote-text]"); attempt += 1) await settle()
+    // The text waits for the highlighter, which loads slowly on a busy computer.
+    for (let attempt = 0; attempt < 200 && !host.querySelector("[data-remote-text]"); attempt += 1) await settle()
 
     expect(host.querySelector('.files-workspace-switcher[role="tablist"]')).toBeNull()
     expect(host.querySelector("[data-remote-text]")?.textContent).toContain("remote bytes")
@@ -883,7 +884,7 @@ describe("files pane", () => {
     host.querySelector<HTMLButtonElement>('[aria-label="Close notes.md"]')?.click()
     expect(host.querySelector("[data-remote-text]")).toBeNull()
     expect(host.querySelector('[data-file-row="notes.md"]')).not.toBeNull()
-  })
+  }, 15_000)
 
   test("downloads a Volume file it will not preview instead of opening an empty preview", async () => {
     const got: string[] = []
