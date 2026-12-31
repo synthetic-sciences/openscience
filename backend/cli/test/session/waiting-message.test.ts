@@ -99,6 +99,15 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
   throw new Error(`timed out waiting for ${what}`)
 }
 
+/** Leave the turn's lease the way a killed process does. */
+async function leaveLease(session: Session.Info) {
+  const dead = Bun.spawn(["true"])
+  await dead.exited
+  const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
+  await fs.mkdir(path.dirname(lease), { recursive: true })
+  await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: Date.now() }))
+}
+
 /** The user message with this text and the assistant messages that answer it. */
 async function turn(sessionID: string, text: string) {
   const messages = await Session.messages({ sessionID })
@@ -427,6 +436,10 @@ test("a crash during a direct shell command closes it without a model call", asy
         state: { status: "running", input: part.state.input, time: { start: Date.now() } },
       })
 
+      await leaveLease(session)
+
+      expect(await SessionPrompt.resumeInterrupted()).toEqual([])
+      // The lease stays, and the closed command must not look like a turn at the next restart.
       expect(await SessionPrompt.resumeInterrupted()).toEqual([])
       await Bun.sleep(200)
       expect(fake.requests).toHaveLength(0)
@@ -544,11 +557,7 @@ test.each([
           },
         })
         if (crashed) {
-          const dead = Bun.spawn(["true"])
-          await dead.exited
-          const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
-          await fs.mkdir(path.dirname(lease), { recursive: true })
-          await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: now }))
+          await leaveLease(session)
         }
         expect(await SessionPrompt.resumeInterrupted()).toEqual(crashed ? [session.id] : [])
         if (!crashed) return
@@ -584,11 +593,7 @@ test.each([
           parts: [{ type: "text", text: "First question." }],
         })
         if (crashed) {
-          const dead = Bun.spawn(["true"])
-          await dead.exited
-          const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
-          await fs.mkdir(path.dirname(lease), { recursive: true })
-          await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: Date.now() }))
+          await leaveLease(session)
         }
         expect(await SessionPrompt.resumeInterrupted()).toEqual(crashed ? [session.id] : [])
         if (!crashed) return
@@ -651,17 +656,22 @@ test.each([
           text: "First answer",
         })
         if (crashed) {
-          const dead = Bun.spawn(["true"])
-          await dead.exited
-          const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
-          await fs.mkdir(path.dirname(lease), { recursive: true })
-          await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: now }))
+          await leaveLease(session)
+          await RuntimeEvents.begin({ sessionID: session.id, runID: "run_dead", acceptedAt: now, effort: "normal" })
+          await Storage.update<{ activeOwner: { pid: number; identity: string } }>(
+            ["runtime_event", Instance.project.id, session.id],
+            (journal) => {
+              journal.activeOwner = { pid: process.pid, identity: "a-dead-process" }
+            },
+          )
         }
         expect(await SessionPrompt.resumeInterrupted()).toEqual(crashed ? [session.id] : [])
         if (!crashed) return
         await until("the turn to end", () => fake.requests.length && !SessionPrompt.activeController(session.id))
         expect(fake.requests).toHaveLength(1)
         expect(await Bun.file(path.join(tmp.path, "checks")).text()).toBe("run\nrun\n")
+        // The turn is over now, so the next restart does not check again.
+        expect(await SessionPrompt.resumeInterrupted()).toEqual([])
       },
     })
   },

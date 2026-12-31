@@ -374,8 +374,13 @@ export namespace SessionPrompt {
         // for the next one, or a finished answer for its final checks. Only a turn
         // that its process left behind starts it: after Stop or a failure it stays.
         const newest = messages.at(-1)?.info
-        const waits = newest?.role === "user" || (newest?.finish && !newest.error)
-        if (session.parentID || !waits) continue
+        if (session.parentID || !newest) continue
+        if (newest.role === "assistant") {
+          if (!newest.finish || newest.error || shellCommand(messages, newest)) continue
+          // The journal keeps the dead run open until the next run, so only the
+          // lease tells that this turn has not ended since.
+          if (!(await FileLease.leftover(loopLeasePath(session.projectID, session.id)))) continue
+        }
         if (!(await leftBehind(session).catch(() => false))) continue
       }
       if (last && session.parentID) {
