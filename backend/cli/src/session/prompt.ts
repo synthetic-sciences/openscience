@@ -370,9 +370,17 @@ export namespace SessionPrompt {
         await recoverInterruptedTools(messages)
       })()
       if (!last) {
-        // The newest message may still wait for its answer. Only a turn that its
-        // process left behind starts it: after Stop or a failure it stays.
-        if (session.parentID || messages.at(-1)?.info.role !== "user") continue
+        // The newest message may still wait for its answer, a finished tool step
+        // for the next one, or a finished answer for its final checks. Only a turn
+        // that its process left behind starts it: after Stop or a failure it stays.
+        const newest = messages.at(-1)?.info
+        if (session.parentID || !newest) continue
+        if (newest.role === "assistant") {
+          if (!newest.finish || newest.error || shellCommand(messages, newest)) continue
+          // The journal keeps the dead run open until the next run, so only the
+          // lease tells that this turn has not ended since.
+          if (!(await FileLease.leftover(loopLeasePath(session.projectID, session.id)))) continue
+        }
         if (!(await leftBehind(session).catch(() => false))) continue
       }
       if (last && session.parentID) {
@@ -1045,6 +1053,35 @@ export namespace SessionPrompt {
     return changed
   }
 
+  /** Say that an answer was cut off when a newer message waits: the loop answers
+   * that message, and never comes back to the open answer. */
+  async function closeCutOffAnswer(messages: MessageV2.WithParts[]) {
+    const answers = cutOffAnswers(messages)
+    if (!answers.length || messages.at(-1)?.info.role !== "user") return false
+    for (const answer of answers) await closeCutOff(answer)
+    return true
+  }
+
+  /** The newest open answer, and those that earlier crashes left open for the same question. */
+  function cutOffAnswers(messages: MessageV2.WithParts[]) {
+    const last = unfinished(messages)
+    return messages.flatMap(({ info }) => {
+      // A cut-off summary is no answer: the compaction runs again by itself.
+      if (info.role !== "assistant" || info.summary || info.parentID !== last?.parentID) return []
+      return info.time.completed || info.error ? [] : [info]
+    })
+  }
+
+  async function closeCutOff(answer: MessageV2.Assistant) {
+    await Session.updateMessage({
+      ...answer,
+      error: new MessageV2.AbortedError({
+        message: "OpenScience stopped before this answer was finished.",
+      }).toObject(),
+      time: { ...answer.time, completed: Date.now() },
+    })
+  }
+
   function pendingTaskContinuation(messages: MessageV2.WithParts[]) {
     for (let index = messages.length - 1; index >= 0; index--) {
       const wrapper = messages[index]
@@ -1113,7 +1150,12 @@ export namespace SessionPrompt {
     const task = await recoverTaskAttempts(session, repaired)
     const taskReconciled = task ? await Session.messages({ sessionID }) : repaired
     const interruptedTools = await recoverInterruptedTools(taskReconciled)
-    const reconciled = interruptedTools ? await Session.messages({ sessionID }) : taskReconciled
+    const toolsReconciled = interruptedTools ? await Session.messages({ sessionID }) : taskReconciled
+    const cut = await closeCutOffAnswer(taskReconciled)
+    const reconciled = cut ? await Session.messages({ sessionID }) : toolsReconciled
+    // This turn answers its question again. An error on the newest answer ends
+    // the loop, so it is closed only when the new answer is saved.
+    let reopened = cutOffAnswers(reconciled)
     const continued = await recoverTaskContinuation(reconciled)
     const taskDurable = continued ? await Session.messages({ sessionID }) : reconciled
     const preflight = await recoverPreflightContinuation(taskDurable)
@@ -2293,6 +2335,8 @@ export namespace SessionPrompt {
           model,
         })
         .finally(() => dispatched())
+      for (const answer of reopened) await closeCutOff(answer)
+      reopened = []
       // The final budgeted child turn is a structured partial outcome, not a
       // normal completion. Persist that fact instead of relying on the model
       // to repeat the MAX_STEPS prose correctly.

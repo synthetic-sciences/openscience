@@ -1085,7 +1085,7 @@ for (const mode of ["preaborted", "cancelled", "all-cancelled", "mixed", "joined
         if (shouldWake) {
           while (
             (await Session.messages({ sessionID: parent.id })).every(
-              (message) => message.info.role !== "assistant" || !message.info.time.completed,
+              (message) => message.info.role !== "assistant" || !message.info.finish,
             ) &&
             Date.now() < until
           )
