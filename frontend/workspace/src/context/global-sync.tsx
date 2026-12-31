@@ -555,6 +555,9 @@ function createGlobalSync() {
     })
   }
 
+  type GlobalEvent = Parameters<Parameters<typeof globalSDK.event.listen>[0]>[0]
+  // The requests that must not lose an event which overtakes their reply.
+  const arrivals = new Set<(event: GlobalEvent) => void>()
   const booting = new Map<string, Promise<void>>()
   // Scopes being warmed for a project nobody opened. A failure there is
   // logged, never shown: the launch screen must not toast about a folder the
@@ -840,6 +843,26 @@ function createGlobalSync() {
     return promise
   }
 
+  /** Store a reply, then apply again the events that came while it was on its
+   * way: the server may have written the reply before them. */
+  async function load<T>(directory: string, kind: string, request: Promise<T>, apply: (reply: T) => void) {
+    const newer: GlobalEvent[] = []
+    const note = (e: GlobalEvent) => {
+      // A copy: the store keeps the event's own objects, and the reply is merged into them.
+      if (e.name === directory && e.details?.type.startsWith(kind)) newer.push(structuredClone(e))
+    }
+    arrivals.add(note)
+    try {
+      const reply = await request
+      batch(() => {
+        apply(reply)
+        newer.forEach(receive)
+      })
+    } finally {
+      arrivals.delete(note)
+    }
+  }
+
   // Catalogs the first paint does not show; they load once the session list
   // is on screen, and only for a project somebody opened.
   function loadCatalogs(directory: string, projectID?: string) {
@@ -921,14 +944,16 @@ function createGlobalSync() {
         sdk.path.get().then((x) => setStore("path", x.data!)),
         // The list holds only busy sessions; a plain set would keep a session
         // that finished while the stream was down marked as working forever.
-        sdk.session.status().then((x) => setStore("session_status", reconcile(x.data ?? {}))),
+        load(directory, "session.status", sdk.session.status(), (x) =>
+          setStore("session_status", reconcile(x.data ?? {})),
+        ),
         loadSessions(directory, projectID),
         sdk.vcs.get().then((x) => {
           const next = x.data ?? store.vcs
           setStore("vcs", next)
           if (next?.branch) cache.setStore("value", next)
         }),
-        sdk.permission.list().then((x) => {
+        load(directory, "permission.", sdk.permission.list(), (x) => {
           const grouped: Record<string, PermissionRequest[]> = {}
           for (const perm of x.data ?? []) {
             if (!perm?.id || !perm.sessionID) continue
@@ -957,7 +982,7 @@ function createGlobalSync() {
             }
           })
         }),
-        sdk.question.list().then((x) => {
+        load(directory, "question.", sdk.question.list(), (x) => {
           const grouped: Record<string, QuestionRequest[]> = {}
           for (const question of x.data ?? []) {
             if (!question?.id || !question.sessionID) continue
@@ -1090,7 +1115,7 @@ function createGlobalSync() {
   }
 
   let skillRefreshVersion = 0
-  const unsub = globalSDK.event.listen((e) => {
+  const receive = (e: GlobalEvent) => {
     const directory = e.name
     const event = e.details
 
@@ -1480,6 +1505,10 @@ function createGlobalSync() {
         break
       }
     }
+  }
+  const unsub = globalSDK.event.listen((e) => {
+    for (const note of arrivals) note(e)
+    receive(e)
   })
   onCleanup(unsub)
   onCleanup(() => {
