@@ -81,11 +81,13 @@ jobs:
           echo "Preparing immutable npm test version $version from $source"
 
   wxc-exec:
-    name: Windows sandbox
+    name: Build wxc-exec
     needs: version
     permissions:
       contents: read
     uses: ./.github/workflows/mxc-build.yml
+    with:
+      test: false
 
   # Builds the CLI and packs the 15-package candidate on one runner. Both
   # immutable caches keep their keys, so a resume of a version reuses them.

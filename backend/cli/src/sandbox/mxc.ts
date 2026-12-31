@@ -100,6 +100,13 @@ export namespace Mxc {
     ).toSorted((a, b) => a.length - b.length)
   }
 
+  /** MXC refuses to start when the folder above a hidden path is missing. Then
+   * the highest missing folder is hidden, so nothing can appear there either. */
+  export function deniable(file: string): string {
+    const parent = path.dirname(file)
+    return parent === file || fs.existsSync(parent) ? file : deniable(parent)
+  }
+
   /** One argument, as most programs read it. */
   function quoted(value: string) {
     if (value !== "" && !/[\s"]/.test(value)) return value
@@ -208,14 +215,11 @@ export namespace Mxc {
 
   /** Whether MXC works here. An old Windows cannot run it. */
   export function works(program: string): boolean {
-    const attempt = () => succeeds(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"])
-    // The answer is kept, so a slow first start gets a second attempt.
-    return (attempt() ?? attempt()) === true
+    return problem(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"]) === undefined
   }
 
-  /** Whether a command that changes nothing succeeds in the sandbox. Undefined
-   * when it did not end: the first start of new programs can be slow. */
-  export function succeeds(program: string, argv: string[], readable: string[] = []): boolean | undefined {
+  /** Why a command that changes nothing fails in the sandbox. Undefined when it works. */
+  export function problem(program: string, argv: string[], readable: string[] = [], again = true): string | undefined {
     const temporary = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "openscience-mxc-"))
     try {
       const launch: Launch = {
@@ -234,10 +238,19 @@ export namespace Mxc {
       }
       const file = path.join(temporary, "request.json")
       fs.writeFileSync(file, JSON.stringify(request(launch, temporary, process.env)), { flag: "wx", mode: 0o600 })
-      const result = spawnSync(program, ["--config", file], { stdio: "ignore", timeout: 30_000, windowsHide: true })
-      return result.status === null ? undefined : result.status === 0
-    } catch {
-      return false
+      const result = spawnSync(program, ["--config", file], {
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+        timeout: 30_000,
+        windowsHide: true,
+      })
+      if (result.status === 0) return
+      // The first start of new programs can be slow.
+      if (result.status === null && again) return problem(program, argv, readable, false)
+      const reason = result.status === null ? (result.error?.message ?? "it was stopped") : `exit code ${result.status}`
+      return `${reason} ${result.stdout}${result.stderr}`.trim().slice(0, 1000)
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
     } finally {
       fs.rmSync(temporary, { recursive: true, force: true })
     }

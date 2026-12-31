@@ -2,6 +2,9 @@ import fs from "node:fs"
 import path from "node:path"
 import { Global } from "@/global"
 import { Mxc } from "@/sandbox/mxc"
+import { Log } from "@/util/log"
+
+const log = Log.create({ service: "git-bash" })
 
 /**
  * Git Bash for commands in the Windows sandbox.
@@ -43,24 +46,24 @@ export namespace GitBash {
     return /^(usr|mingw64|clangarm64)$/i.test(path.basename(parent)) ? path.dirname(parent) : parent
   }
 
-  const tried = new Map<string, boolean>()
+  const tried = new Map<string, string | undefined>()
 
-  /** Whether this bash can use a subshell and a pipe in the sandbox. */
-  function works(bash: string) {
+  /** Why this bash cannot use a subshell and a pipe in the sandbox. Undefined when it can. */
+  function problem(bash: string) {
     const program = Mxc.executable()
     const found = fs.statSync(bash, { throwIfNoEntry: false })
-    if (!program || !found) return false
+    if (!program || !found) return "a file is missing"
     const key = [bash, found.size, found.mtimeMs].join("|")
-    const known = tried.get(key)
-    if (known !== undefined) return known
-    const result = Mxc.succeeds(program, [bash, "-c", '[ "$( (echo a; echo b) | tail -n 1 )" = b ]'], [root(bash)])
-    if (result !== undefined) tried.set(key, result)
-    return result === true
+    if (tried.has(key)) return tried.get(key)
+    const result = Mxc.problem(program, [bash, "-c", '[ "$( (echo a; echo b) | tail -n 1 )" = b ]'], [root(bash)])
+    if (result) log.warn("a Git Bash does not work in the sandbox", { bash, problem: result })
+    tried.set(key, result)
+    return result
   }
 
   /** The first bash that works in the sandbox. */
   export function select(candidates: string[]): string {
-    const file = candidates.find(works)
+    const file = candidates.find((bash) => !problem(bash))
     if (!file) throw new MissingError(candidates.length > 0)
     return file
   }
@@ -75,7 +78,7 @@ export namespace GitBash {
 
   async function download(release: typeof RELEASE) {
     const present = managed()
-    if (present && works(present)) return present
+    if (present && !problem(present)) return present
     // Not renamed into place at the end: Windows refuses that while a virus
     // scanner still has one of the new files open. READY is written last instead.
     const target = home()
@@ -98,7 +101,8 @@ export namespace GitBash {
         windowsHide: true,
       })
       if ((await unpack.exited) !== 0) throw new Error("Git Bash could not be unpacked")
-      if (!works(shellOf(target))) throw new Error("The new Git Bash does not work in the sandbox of this computer")
+      const failed = problem(shellOf(target))
+      if (failed) throw new Error(`The new Git Bash does not work in the sandbox of this computer: ${failed}`)
       await fs.promises.writeFile(path.join(target, READY), "")
     } catch (error) {
       await clean().catch(() => {})

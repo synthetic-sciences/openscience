@@ -463,7 +463,7 @@ exec "$@"`
       ),
       folders: setting.agent ? runFolders(setting.approved) : [],
       policy: {
-        hidden: policy.unreadable ?? [],
+        hidden: (policy.unreadable ?? []).map(Mxc.deniable),
         readOnly: [
           ...(policy.readOnly ?? []),
           ...(policy.protected ?? []),

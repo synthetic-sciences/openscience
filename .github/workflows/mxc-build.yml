@@ -1,11 +1,16 @@
 # Builds wxc-exec.exe, which starts commands in the Windows sandbox, from
 # Microsoft's source without its telemetry component, and runs the live sandbox
-# tests with it. The workflows that build OpenScience call this one and take the
+# tests with it unless its caller declines. The workflows that build OpenScience call this one and take the
 # program from its artifact.
 name: Build wxc-exec
 
 on:
   workflow_call:
+    inputs:
+      test:
+        description: "Run the live tests too. A release does not: Deep CI ran them."
+        type: boolean
+        default: true
   workflow_dispatch:
   pull_request:
     paths: [".github/workflows/mxc-build.yml"]
@@ -54,6 +59,7 @@ jobs:
           if-no-files-found: error
   test:
     needs: build
+    if: inputs.test != false
     # MXC does not run on Windows Server.
     runs-on: windows-11-arm
     timeout-minutes: 20
@@ -86,9 +92,3 @@ jobs:
         env:
           OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
         run: bun test --timeout 15000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell test/process/host-programs.test.ts test/process/source-runtime-args.test.ts
-      - if: always() # throwaway
-        shell: bash
-        working-directory: backend/cli
-        env:
-          OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
-        run: bun script/mxc-diagnose.ts

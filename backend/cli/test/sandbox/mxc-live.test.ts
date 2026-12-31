@@ -143,6 +143,17 @@ attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
     await fs.rename(path.join(dir, "top"), path.join(dir, "after"))
   }, 60_000)
 
+  test("a hidden path that does not exist, nor its folder, stays closed", async () => {
+    const dir = await folder()
+    const { out } = await run(
+      dir,
+      `attempt("write", () => fs.writeFileSync("open", "x"))
+attempt("make", () => { fs.mkdirSync("none/deeper", { recursive: true }); fs.writeFileSync("none/deeper/key", "x") })`,
+      { unreadable: [path.join(dir, "none", "deeper", "key"), path.join(state.root, "gone", "a", "b")] },
+    )
+    expect(out).toEqual({ write: "ok", make: expect.stringContaining("BLOCKED") })
+  }, 60_000)
+
   test("a link does not lead out of the project", async () => {
     const dir = await folder()
     const other = await folder()
