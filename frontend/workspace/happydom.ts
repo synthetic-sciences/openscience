@@ -3,10 +3,11 @@
 // rejected node and false-pass. Sanitizer tests use frontend/ui/jsdom.ts.
 import { GlobalRegistrator } from "@happy-dom/global-registrator"
 
-// happy-dom's WebSocket throws outside the test when a connection is refused.
-const socket = globalThis.WebSocket
+// happy-dom's WebSocket throws outside the test when a connection is refused, and
+// Bun's fetch refuses the AbortSignal of happy-dom. Tests keep Bun's own.
+const native = { WebSocket, AbortController, AbortSignal }
 GlobalRegistrator.register()
-globalThis.WebSocket = socket
+Object.assign(globalThis, native)
 
 const originalGetContext = HTMLCanvasElement.prototype.getContext
 // @ts-expect-error - we're overriding with a simplified mock

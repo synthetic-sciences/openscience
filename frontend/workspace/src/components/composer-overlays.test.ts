@@ -149,7 +149,14 @@ async function compose(warning?: string) {
           onClose: () => (closed.count += 1),
         }),
         folder.WorkingFolderChip({
-          client: createOpenScienceClient({ baseUrl: server.url.origin, fetch: Bun.fetch }),
+          client: createOpenScienceClient({
+            baseUrl: server.url.origin,
+            // Bun refuses the signal that a Request of happy-dom holds.
+            fetch: Object.assign(
+              (input: RequestInfo | URL) => Bun.fetch(input, { signal: new AbortController().signal }),
+              { preconnect: Bun.fetch.preconnect },
+            ),
+          }),
           sessionID: "ses_fixture",
           pending: undefined,
           onPending() {},

@@ -5,7 +5,7 @@ the CLI binary is necessary, but not sufficient, to establish that a Linux
 distribution supports the complete product. Desktop packaging has additional
 Electron and system-library requirements.
 
-The currently pinned [Bun 1.3.14 installation guide](https://github.com/oven-sh/bun/blob/bun-v1.3.14/docs/installation.mdx)
+The currently pinned [Bun 1.4.5 installation guide](https://github.com/oven-sh/bun/blob/bun-v1.4.5/docs/installation.mdx)
 documents glibc 2.17 or newer and kernel 3.10 as a runtime floor (5.6 or newer is
 recommended). This is upstream runtime guidance, not a completed OpenScience
 CentOS 7 certification. Issue #188 remains an explicit legacy-platform request;

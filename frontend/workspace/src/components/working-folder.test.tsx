@@ -67,7 +67,8 @@ test.each([0, 2000])("a failed folder save remains visible and retry handles a %
             baseUrl: server.url.origin,
             fetch: Object.assign(
               async (input: RequestInfo | URL, init?: RequestInit) => {
-                const response = await Bun.fetch(input, init)
+                // Bun refuses the signal that a Request of happy-dom holds.
+                const response = await Bun.fetch(input, { ...init, signal: new AbortController().signal })
                 const body: { toolDirectory?: string } = await response.clone().json()
                 if (
                   typeof input === "object" &&

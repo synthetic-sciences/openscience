@@ -17,12 +17,12 @@ Anything that adds a UI surface or changes core product behavior starts as an is
 
 ## Prerequisites
 
-| Tool                                                        | Why                                                                                                                                                                                                                  |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Bun 1.3.14** (the `packageManager` pin in `package.json`) | Any `bun@^1.3.14` runs the repo and `bun run setup` warns on drift, but CI and releases use the exact pin. Other versions produce a different install layout and the frozen lockfile fails.                          |
-| **Node 18 or newer**                                        | The release entrypoints, the `preinstall` script, the `npx synsci` launcher and the desktop shell are Node scripts.                                                                                                  |
-| **gitleaks**                                                | The pre-commit hook runs `gitleaks git --pre-commit --staged`. Without it every commit fails with `command not found`. Install from [github.com/gitleaks/gitleaks](https://github.com/gitleaks/gitleaks#installing). |
-| **Playwright** (optional)                                   | `bunx playwright install` for the browser end-to-end suite.                                                                                                                                                          |
+| Tool                                                       | Why                                                                                                                                                                                                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bun 1.4.5** (the `packageManager` pin in `package.json`) | Any `bun@^1.4.5` runs the repo and `bun run setup` warns on drift, but CI and releases use the exact pin. Other versions produce a different install layout and the frozen lockfile fails.                           |
+| **Node 18 or newer**                                       | The release entrypoints, the `preinstall` script, the `npx synsci` launcher and the desktop shell are Node scripts.                                                                                                  |
+| **gitleaks**                                               | The pre-commit hook runs `gitleaks git --pre-commit --staged`. Without it every commit fails with `command not found`. Install from [github.com/gitleaks/gitleaks](https://github.com/gitleaks/gitleaks#installing). |
+| **Playwright** (optional)                                  | `bunx playwright install` for the browser end-to-end suite.                                                                                                                                                          |
 
 ## Setup
 
