@@ -60,7 +60,7 @@ async function one(name: string) {
   fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 3 })
 }
 const names = Object.keys(variants)
-const end = Date.now() + 150_000
+const end = Date.now() + 240_000
 await Promise.all(
   Array.from({ length: mode === "parallel" ? 4 : 1 }, async (_, worker) => {
     for (let i = worker; Date.now() < end; i++) await one(names[i % names.length]!)
