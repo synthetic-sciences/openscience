@@ -221,6 +221,20 @@ test.skipIf(process.platform === "win32")("a check that crashes without a word g
   expect(await tries()).toBe(1)
 })
 
+test("a crash is named, and an ordinary exit code is not", () => {
+  expect(Mxc.crashed(0xc0000005)).toContain("0xC0000005")
+  expect(Mxc.crashed(-1073741819)).toContain("0xC0000005")
+  for (const code of [0, 1, 5, 66, 255, 0xc000013a]) expect(Mxc.crashed(code)).toBeUndefined()
+})
+
+test("reads the state of a service, whatever the language", () => {
+  const answer = (state: string) =>
+    `SERVICE_NAME: WebClient \r\n  TYPE : 20  WIN32_SHARE_PROCESS  \r\n  STATE : ${state} \r\n  WIN32_EXIT_CODE : 0  (0x0)\r\n`
+  expect(Mxc.running(answer("4  RUNNING"))).toBe(true)
+  expect(Mxc.running(answer("1  STOPPED"))).toBe(false)
+  expect(Mxc.running("")).toBe(false)
+})
+
 describe("a bash that did not start", () => {
   const message = "\nThe target executable exited with STATUS_DLL_INIT_FAILED (0xC0000142). More text.\n"
 

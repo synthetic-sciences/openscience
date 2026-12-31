@@ -50,6 +50,8 @@ function printStatus(config?: Config.Sandbox) {
   }
   const shell = Sandbox.shell()
   if (shell && !shell.ok) UI.println(`  shell     ${S.TEXT_WARNING}${shell.reason}${S.TEXT_NORMAL}`)
+  const warning = Sandbox.warning()
+  if (warning) UI.println(`  ${S.TEXT_WARNING}${warning}${S.TEXT_NORMAL}`)
   if (enabled && !d.available) {
     UI.println("")
     UI.println(

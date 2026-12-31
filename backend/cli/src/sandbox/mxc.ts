@@ -218,6 +218,18 @@ export namespace Mxc {
     return problem(program, [win.join(system()[0]!, "System32", "cmd.exe"), "/d", "/c", "exit 0"]) === undefined
   }
 
+  /** Whether the Windows service that opens files on web servers runs. */
+  export function webClient(): boolean {
+    const program = win.join(system()[0]!, "System32", "sc.exe")
+    const result = spawnSync(program, ["query", "WebClient"], { encoding: "utf8", timeout: 5_000, windowsHide: true })
+    return running(result.stdout ?? "")
+  }
+
+  /** The state of a service in the answer of `sc.exe`: 4 is running, in every language. */
+  export function running(answer: string): boolean {
+    return /:\s+4\s+\S+\s*$/m.test(answer)
+  }
+
   /** Why a command that changes nothing fails in the sandbox. Undefined when it works. */
   export function problem(program: string, argv: string[], readable: string[] = [], tries = 3): string | undefined {
     const temporary = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "openscience-mxc-"))
@@ -317,6 +329,17 @@ export namespace Mxc {
   const NOT_STARTED = "The target executable exited with STATUS_DLL_INIT_FAILED"
 
   /**
+   * What to tell when Windows ended the program because of a fault. Only the last
+   * part of such an exit code gets out of the launcher: 0xC0000005 becomes 5.
+   */
+  export function crashed(code: number): string | undefined {
+    const status = code >>> 0
+    // Ctrl+C ends a program with 0xC000013A.
+    if (status < 0xc0000000 || status === 0xc000013a) return
+    return `The program crashed with the Windows error 0x${status.toString(16).toUpperCase()}. A part of the command may have run.\n`
+  }
+
+  /**
    * Run `wxc-exec` for a bash, and run it once more when the bash did not start.
    * About 1 of 400 starts of the bash in Git 2.98.0-rc1 ends that way. Nothing
    * of the command ran then: the message of `wxc-exec` is all there is.
@@ -347,6 +370,8 @@ export namespace Mxc {
     if (code === 66 && tries > 1 && state.held?.toString().trimStart().startsWith(NOT_STARTED))
       return start(command, tries - 1)
     if (state.held) write(state.held)
+    const crash = crashed(code)
+    if (crash) write(Buffer.from(crash))
     return code
   }
 

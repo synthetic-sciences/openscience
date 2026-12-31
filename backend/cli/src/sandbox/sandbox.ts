@@ -12,6 +12,8 @@ import * as EgressShim from "./egress-shim"
 import type { SandboxBackend } from "./backend"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
+import { HardLinks } from "./hard-links"
+import { Global } from "@/global"
 import { SafeFileIO } from "@/file/safe-io"
 import { Mxc } from "./mxc"
 import { RunPaths } from "./run-paths"
@@ -435,6 +437,23 @@ exec "$@"`
     }
   }
 
+  /** Windows: something on this computer that weakens the sandbox. */
+  export function warning(): string | undefined {
+    if (backend() !== "mxc" || !Mxc.webClient()) return
+    return "The Windows service WebClient runs. A command can make it send a request to a server, also when its own network is closed. Stop the service if you do not need it."
+  }
+
+  /** Windows: every name to hide, so that a second name of a file does not open it.
+   * The folders of OpenScience itself are not searched: a project in its trash
+   * can share files with other projects, and those must stay readable. */
+  function hiddenNames(paths: string[]): string[] {
+    const own = [Global.Path.data, Global.Path.state]
+    const searched = paths.filter(
+      (value) => !HardLinks.folder(value) || !own.some((folder) => Filesystem.contains(folder, value)),
+    )
+    return [...paths.map(Mxc.deniable), ...HardLinks.others(searched)]
+  }
+
   /** What the sandbox sets for a command, beside what its caller gives it. */
   interface Setting {
     temporary: string
@@ -468,7 +487,7 @@ exec "$@"`
       ),
       folders: setting.agent ? runFolders(setting.approved) : [],
       policy: {
-        hidden: (policy.unreadable ?? []).map(Mxc.deniable),
+        hidden: hiddenNames(policy.unreadable ?? []),
         readOnly: [
           ...(policy.readOnly ?? []),
           ...(policy.protected ?? []),
@@ -650,8 +669,10 @@ exec "$@"`
   /** Every symlink that the system follows to reach `paths`, as it is now. */
   export function symlinks(paths: string[]): RunRules["links"] {
     const found = new Map<string, string>()
+    // Without the root: on Windows that is a part such as `C:`.
+    const names = (value: string) => value.slice(path.parse(value).root.length).split(path.sep)
     for (const input of paths.filter((value) => path.isAbsolute(value))) {
-      const parts = input.split(path.sep)
+      const parts = names(input)
       let cursor = path.parse(input).root
       // As many links as Linux follows, so a loop ends.
       for (let followed = 0; parts.length && followed < 40;) {
@@ -662,7 +683,7 @@ exec "$@"`
           continue
         }
         found.set(next, target)
-        parts.unshift(...target.split(path.sep))
+        parts.unshift(...names(target))
         if (path.isAbsolute(target)) cursor = path.parse(target).root
         followed++
       }

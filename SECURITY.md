@@ -8,15 +8,19 @@ OpenScience is an AI agent that runs locally on your machine. The agent can run 
 
 The permission system decides whether the agent may take an action. A permission prompt is not an isolation boundary by itself. New local installs default to **Approve for me**: the project is trusted and the execution sandbox is on. Routine work stays low-friction while commands are confined by the native sandbox when it is available.
 
-Use **Research tools → Action approval** beneath the composer to switch to **Ask for approval** (keep containment and revoke project trust) or deliberately select **Full access** (trust the project and disable containment). In either contained mode, OpenScience wraps terminal and shell commands, Python/R kernels, and local compute jobs in macOS Seatbelt, Linux bubblewrap or Windows MXC, confines reads and writes to the session workspace and explicitly granted paths, and denies network egress. Run `openscience sandbox test`; if it does not report **Containment verified**, do not rely on that backend. The boundary is not a full VM. Use a container or VM for hostile code.
+Use **Research tools → Action approval** beneath the composer to switch to **Ask for approval** (keep containment and revoke project trust) or deliberately select **Full access** (trust the project and disable containment). In either contained mode, OpenScience wraps the agent's shell commands, Python/R kernels, and local compute jobs in macOS Seatbelt, Linux bubblewrap or Windows MXC, confines reads and writes to the session workspace and explicitly granted paths, and denies network egress. Run `openscience sandbox test`; if it does not report **Containment verified**, do not rely on that backend. The boundary is not a full VM. Use a container or VM for hostile code.
+
+The **Terminal** tab is your own shell. It is not in the sandbox, in every mode and on every system: what you type there has the full access of your account.
+
+The sandbox keeps commands from changing the hooks and the config of the project's Git repository. It does not do so for a repository that a command makes itself, or for one in a folder below the project, except when that is a submodule. Look at such a repository before you use Git in it outside the sandbox.
 
 #### Windows
 
 The sandbox needs Windows 11 version 24H2 or later with current updates, and a Git Bash that works in it (`openscience sandbox setup`). On an older Windows it is not available, and commands do not run unless you allow them without it. It has these known limits:
 
 - A sandboxed command can look up host names, also when its network is closed or limited to listed hosts. Small amounts of data can leave in such names.
-- When the Windows service `WebClient` runs, a command can make it send a request to a server. The service is stopped by default, and a command cannot start it.
-- A file with a second name (hard link) that was made before the command ran can be read under that name, also when the first name is hidden. A command cannot make such a name.
+- When the Windows service `WebClient` runs, a command can make it send a request to a server. The service is stopped by default, and a command cannot start it. The Sandbox settings and `openscience sandbox status` show a warning when it runs.
+- A file can have a second name (hard link). OpenScience hides the other names of a hidden file too, but it looks at no more than 2,000 entries of the hidden folders, and not in its own folders. A command cannot make such a name.
 
 ### Server mode
 

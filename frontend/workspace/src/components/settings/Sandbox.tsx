@@ -41,6 +41,8 @@ interface Payload {
   status: Status
   /** Windows only: whether commands of the agent can start. */
   shell?: { ok: boolean; reason?: string }
+  /** Windows only: what weakens the sandbox on this computer. */
+  warning?: string
 }
 interface Check {
   name: string
@@ -265,6 +267,21 @@ const Sandbox: Component = () => {
               </Section>
             </Show>
 
+            <Show when={config().enabled !== false && data()?.warning}>
+              {(warning) => (
+                <Section title="Warning">
+                  <div class="settings-card settings-preferences-card">
+                    <div class="settings-row settings-sandbox-control-row" role="alert" data-tone="warning">
+                      <div class="settings-row-copy">
+                        <strong>The sandbox is weaker on this computer</strong>
+                        <span>{warning()}</span>
+                      </div>
+                    </div>
+                  </div>
+                </Section>
+              )}
+            </Show>
+
             <Section
               title="Protection"
               description={
@@ -382,8 +399,8 @@ const Sandbox: Component = () => {
                       <strong>Require project trust</strong>
                       <span>
                         {config().requireProjectTrust === true
-                          ? "Every project must be trusted before it can start terminals, kernels, or local jobs."
-                          : "Sandboxed terminals, kernels, and local jobs can run immediately. Remote jobs, kernel environment changes, project extensions, and unsandboxed execution still require trust."}
+                          ? "Every project must be trusted before the agent can run shell commands, kernels, or local jobs."
+                          : "Sandboxed shell commands, kernels, and local jobs can run immediately. Remote jobs, kernel environment changes, project extensions, and unsandboxed execution still require trust."}
                       </span>
                     </div>
                     <Switch

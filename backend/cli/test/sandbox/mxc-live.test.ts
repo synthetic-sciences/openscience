@@ -148,6 +148,32 @@ attempt("key again", () => fs.readFileSync("top2/private/key", "utf8"))`,
     await fs.rename(path.join(dir, "top"), path.join(dir, "after"))
   }, 60_000)
 
+  test("a hidden file stays closed under its other names", async () => {
+    const dir = await folder()
+    const outside = await folder()
+    const key = path.join(outside, "key")
+    const login = path.join(outside, "login", "deeper", "token")
+    await Bun.write(key, "SECRET")
+    await Bun.write(login, "SECRET")
+    await fs.mkdir(path.join(dir, "sub"))
+    await fs.link(key, path.join(dir, "sub", "copy é"))
+    await fs.link(login, path.join(dir, "token"))
+    await Bun.write(path.join(dir, "plain"), "PLAIN")
+    await fs.link(path.join(dir, "plain"), path.join(dir, "plain 2"))
+    const { out } = await run(
+      dir,
+      `attempt("copy", () => fs.readFileSync("sub/copy é", "utf8"))
+attempt("token", () => fs.readFileSync("token", "utf8"))
+attempt("plain", () => fs.readFileSync("plain 2", "utf8"))`,
+      { unreadable: [key, path.join(outside, "login")] },
+    )
+    expect(out).toEqual({
+      copy: expect.stringContaining("BLOCKED"),
+      token: expect.stringContaining("BLOCKED"),
+      plain: "PLAIN",
+    })
+  }, 60_000)
+
   test("a hidden path that does not exist, nor its folder, stays closed", async () => {
     const dir = await folder()
     const { out } = await run(
@@ -299,7 +325,7 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
     expect(bash).toBe(GitBash.managed()!)
     expect(Sandbox.shell()?.ok).toBe(true)
     // `cmd.exe` is what the shell is without Git; the sandbox still uses bash.
-    for (const shell of [process.env.COMSPEC!, ...Shell.gitBash()]) {
+    const once = async (shell: string) => {
       const planned = Sandbox.plan({
         command:
           'set -o pipefail; x=$( (printf "b\\na\\n") | sort | head -n 1 ); echo "$x $0 é" > "out file"; git --version; exit 3',
@@ -320,10 +346,49 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
         child.exited,
       ])
       Sandbox.cleanup(planned)
+      return { out, err, code }
+    }
+    for (const shell of [process.env.COMSPEC!, ...Shell.gitBash()]) {
+      const first = await once(shell)
+      // The bash of 2.98.0-rc1 sometimes crashes. The launcher must say so.
+      const { out, err, code } = first.err.includes("The program crashed with the Windows error")
+        ? await once(shell)
+        : first
       expect({ err, code }).toEqual({ err: "", code: 3 })
       expect(out).toStartWith("git version")
       expect(await Bun.file(path.join(dir, "out file")).text()).toMatch(/^a .*bash(\.exe)? é\n$/)
     }
+  }, 240_000)
+
+  test("of many starts, each one is right or says why it is not", async () => {
+    const dir = await folder()
+    const seen = { right: 0, reported: 0 }
+    const worker = async (_: unknown, id: number) => {
+      for (const _ of Array(15).keys()) {
+        const planned = Sandbox.plan({
+          command: `x=$( (printf "b\\na\\n") | sort | head -n 1 ); echo "$x ${id}"; exit 3`,
+          shell: Shell.gitBash()[0]!,
+          cwd: dir,
+          workspace: [dir],
+          options: { enabled: true, network: "deny" },
+        })
+        const child = Bun.spawn([planned.file, ...planned.args!], { cwd: dir, stdout: "pipe", stderr: "pipe" })
+        const [out, err, code] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ])
+        Sandbox.cleanup(planned)
+        if (/The program crashed with|STATUS_DLL_INIT_FAILED/.test(err)) seen.reported++
+        else {
+          expect({ out, err, code }).toEqual({ out: `a ${id}\n`, err: "", code: 3 })
+          seen.right++
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, worker))
+    console.log(`starts of Git Bash: ${JSON.stringify(seen)}`)
+    expect(seen.right).toBeGreaterThanOrEqual(54)
   }, 240_000)
 
   test("a job does not use the programs of an older Git Bash on the PATH", async () => {

@@ -24,7 +24,12 @@ async function currentConfig() {
   return (await Config.trustedSandbox().catch(() => undefined)) ?? {}
 }
 
-const payload = async () => ({ config: await currentConfig(), status: Sandbox.describe(), shell: Sandbox.shell() })
+const payload = async () => ({
+  config: await currentConfig(),
+  status: Sandbox.describe(),
+  shell: Sandbox.shell(),
+  warning: Sandbox.warning(),
+})
 
 /**
  * Execution-sandbox settings for the workspace GUI. The SPA can neither detect
