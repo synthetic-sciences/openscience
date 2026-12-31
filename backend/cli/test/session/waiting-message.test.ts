@@ -345,6 +345,70 @@ test("a message that waits during the final check survives a restart for an upda
   })
 }, 20_000)
 
+test.each([
+  ["waiting at the crash", false],
+  ["sent after the restart", true],
+] as const)(
+  "a second message %s marks the cut-off first answer as interrupted",
+  async (_, later) => {
+    using fake = provider(() => answer("Second answer"))
+    await using tmp = await tmpdir({ git: true, config: fake.config })
+    await Instance.provide({
+      directory: tmp.path,
+      init,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        const save = (text: string) =>
+          SessionPrompt.prompt({
+            sessionID: session.id,
+            model,
+            agent: "research",
+            noReply: true,
+            parts: [{ type: "text", text }],
+          })
+        const asked = await save("First question.")
+        const open: MessageV2.Assistant = {
+          id: Identifier.ascending("message"),
+          sessionID: session.id,
+          role: "assistant",
+          parentID: asked.info.id,
+          mode: "research",
+          agent: "research",
+          path: { cwd: tmp.path, root: tmp.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          modelID: model.modelID,
+          providerID: model.providerID,
+          time: { created: Date.now() },
+        }
+        await Session.updateMessage(open)
+        await Session.updatePart({
+          id: Identifier.ascending("part"),
+          messageID: open.id,
+          sessionID: session.id,
+          type: "text",
+          text: "The first half of",
+        })
+        if (later) await send(session.id, "Second question.")
+        else {
+          await save("Second question.")
+          expect(await SessionPrompt.resumeInterrupted()).toEqual([session.id])
+        }
+        await until("the answer", async () =>
+          (await turn(session.id, "Second question.")).replies.some((reply) => reply.info.finish === "stop"),
+        )
+        await until("the turn to end", () => !SessionPrompt.activeController(session.id))
+        expect(fake.requests).toHaveLength(1)
+        const [first] = (await turn(session.id, "First question.")).replies
+        expect(first.info.error?.name).toBe("MessageAbortedError")
+        expect(first.info.time.completed).toBeGreaterThan(0)
+        expect(first.parts.map((part) => part.type === "text" && part.text)).toEqual(["The first half of"])
+      },
+    })
+  },
+  20_000,
+)
+
 test("a crash during a direct shell command closes it without a model call", async () => {
   using fake = provider(() => answer("Nobody asked"))
   await using tmp = await tmpdir({ git: true, config: fake.config })
@@ -425,6 +489,79 @@ test("Stop just before a message reaches the queue keeps the message from starti
     },
   })
 }, 20_000)
+
+test.each([
+  ["a dead process", true],
+  ["nobody", false],
+] as const)(
+  "a finished tool step, whose turn was held by %s, after a restart",
+  async (_, crashed) => {
+    using fake = provider(() => answer("Answer"))
+    await using tmp = await tmpdir({ git: true, config: fake.config })
+    await Instance.provide({
+      directory: tmp.path,
+      init,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        const asked = await SessionPrompt.prompt({
+          sessionID: session.id,
+          model,
+          agent: "research",
+          noReply: true,
+          parts: [{ type: "text", text: "First question." }],
+        })
+        const now = Date.now()
+        const step = Identifier.ascending("message")
+        await Session.updateMessage({
+          id: step,
+          sessionID: session.id,
+          role: "assistant",
+          parentID: asked.info.id,
+          mode: "research",
+          agent: "research",
+          path: { cwd: tmp.path, root: tmp.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          modelID: model.modelID,
+          providerID: model.providerID,
+          finish: "tool-calls",
+          time: { created: now, completed: now },
+        })
+        await Session.updatePart({
+          id: Identifier.ascending("part"),
+          messageID: step,
+          sessionID: session.id,
+          type: "tool",
+          tool: "bash",
+          callID: "call_done",
+          state: {
+            status: "completed",
+            input: { command: "true" },
+            output: "done",
+            title: "true",
+            metadata: {},
+            time: { start: now, end: now },
+          },
+        })
+        if (crashed) {
+          const dead = Bun.spawn(["true"])
+          await dead.exited
+          const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
+          await fs.mkdir(path.dirname(lease), { recursive: true })
+          await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: now }))
+        }
+        expect(await SessionPrompt.resumeInterrupted()).toEqual(crashed ? [session.id] : [])
+        if (!crashed) return
+        await until("the answer", async () =>
+          (await turn(session.id, "First question.")).replies.some((reply) => reply.info.finish === "stop"),
+        )
+        await until("the turn to end", () => !SessionPrompt.activeController(session.id))
+        expect(fake.requests).toHaveLength(1)
+      },
+    })
+  },
+  20_000,
+)
 
 test.each([
   ["a dead process", true],

@@ -9,6 +9,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 ## Unreleased
 
 - A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
+- When OpenScience stops unexpectedly right after a tool finished, the turn now continues after the restart.
+- After a crash, an answer that was cut off while your next message waited now shows as stopped, not as finished.
 - You can now send a message while a direct shell command runs. It is answered when the command ends, and the composer shows Stop in the meantime.
 - After a crash during a direct shell command, OpenScience no longer makes a model call that nobody asked for.
 - "Pause and restart" for an update no longer leaves a message without an answer when the message waited during the final check.

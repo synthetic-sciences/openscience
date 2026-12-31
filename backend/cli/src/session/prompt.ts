@@ -370,9 +370,12 @@ export namespace SessionPrompt {
         await recoverInterruptedTools(messages)
       })()
       if (!last) {
-        // The newest message may still wait for its answer. Only a turn that its
-        // process left behind starts it: after Stop or a failure it stays.
-        if (session.parentID || messages.at(-1)?.info.role !== "user") continue
+        // The newest message may still wait for its answer, or a finished tool
+        // step for the next one. Only a turn that its process left behind starts
+        // it: after Stop or a failure it stays.
+        const newest = messages.at(-1)?.info
+        const waits = newest?.role === "user" || (newest?.finish === "tool-calls" && !newest.error)
+        if (session.parentID || !waits) continue
         if (!(await leftBehind(session).catch(() => false))) continue
       }
       if (last && session.parentID) {
@@ -1045,6 +1048,21 @@ export namespace SessionPrompt {
     return changed
   }
 
+  /** Say that an answer was cut off when a newer message waits: the loop answers
+   * that message, and never comes back to the open answer. */
+  async function closeCutOffAnswer(messages: MessageV2.WithParts[]) {
+    const last = unfinished(messages)
+    if (!last || messages.at(-1)?.info.role !== "user") return false
+    await Session.updateMessage({
+      ...last,
+      error: new MessageV2.AbortedError({
+        message: "OpenScience stopped before this answer was finished.",
+      }).toObject(),
+      time: { ...last.time, completed: Date.now() },
+    })
+    return true
+  }
+
   function pendingTaskContinuation(messages: MessageV2.WithParts[]) {
     for (let index = messages.length - 1; index >= 0; index--) {
       const wrapper = messages[index]
@@ -1113,7 +1131,9 @@ export namespace SessionPrompt {
     const task = await recoverTaskAttempts(session, repaired)
     const taskReconciled = task ? await Session.messages({ sessionID }) : repaired
     const interruptedTools = await recoverInterruptedTools(taskReconciled)
-    const reconciled = interruptedTools ? await Session.messages({ sessionID }) : taskReconciled
+    const toolsReconciled = interruptedTools ? await Session.messages({ sessionID }) : taskReconciled
+    const cut = await closeCutOffAnswer(taskReconciled)
+    const reconciled = cut ? await Session.messages({ sessionID }) : toolsReconciled
     const continued = await recoverTaskContinuation(reconciled)
     const taskDurable = continued ? await Session.messages({ sessionID }) : reconciled
     const preflight = await recoverPreflightContinuation(taskDurable)
