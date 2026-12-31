@@ -10,6 +10,9 @@ import { NetworkCommands } from "../../src/tool/network-commands"
 import { executionSession, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 const REMOTE = "http://127.0.0.1:9/x.git"
+/** The name of a folder in Git Bash, such as `/c/work`. */
+const unix = (folder: string) =>
+  folder.replace(/^([A-Z]):/i, (_, drive) => `/${drive.toLowerCase()}`).replaceAll("\\", "/")
 const SHOW = 'echo "github-${GH_TOKEN:+set} hf-${HF_TOKEN:+set} ssh-${SSH_AUTH_SOCK:+set}"'
 
 /** The login of this computer goes to git, gh and hf in a command that the user
@@ -50,6 +53,9 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
     await using tools = await tmpdir()
     await fs.writeFile(path.join(tools.path, "gh"), "#!/bin/sh\necho fixture-github-login\n", { mode: 0o755 })
     await fs.writeFile(path.join(tools.path, "hf"), "#!/bin/sh\necho fixture-hf\n", { mode: 0o755 })
+    // Windows starts only files with an extension that it knows.
+    await fs.writeFile(path.join(tools.path, "gh.cmd"), "@echo fixture-github-login\r\n")
+    await fs.writeFile(path.join(tools.path, "hf.cmd"), "@echo fixture-hf\r\n")
     process.env.HF_TOKEN_PATH = path.join(tools.path, "hf-token")
     await fs.writeFile(process.env.HF_TOKEN_PATH, "hf_fixture_login")
     await fs.mkdir(path.join(tmp.path, "bin"))
@@ -102,8 +108,8 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
         `git ls-remote ${REMOTE}; bin/helper`,
         `git ls-remote ${REMOTE}; sh bin/helper`,
         `git ls-remote ${REMOTE} "$(bin/helper)"`,
-        `PATH=${directory}/bin:$PATH git ls-remote ${REMOTE}`,
-        `export PATH=${directory}/bin:$PATH; git ls-remote ${REMOTE}`,
+        `PATH=${unix(directory)}/bin:$PATH git ls-remote ${REMOTE}`,
+        `export PATH=${unix(directory)}/bin:$PATH; git ls-remote ${REMOTE}`,
         `bin/git ls-remote ${REMOTE}`,
         `pip install --no-index absent-package; bin/helper`,
       ]) {
@@ -119,7 +125,7 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
     project(async ({ directory, run }) => {
       await Bun.write(path.join(directory, "a.txt"), "a")
       const push = `git add a.txt && git -c user.name=a -c user.email=a@b.c commit -qm "add a" && git push ${REMOTE} HEAD:main`
-      expect(await run(`cd ${directory} && ${push}; ${SHOW}`)).toContain("github-set hf- ssh-set")
+      expect(await run(`cd ${unix(directory)} && ${push}; ${SHOW}`)).toContain("github-set hf- ssh-set")
       expect(await run(`scp -B -o ConnectTimeout=1 a.txt nobody@127.0.0.1:/x; ${SHOW}`)).toContain(
         "github- hf- ssh-set",
       )
@@ -158,7 +164,7 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
   test("comes without the packages and settings that commands can write", () =>
     project(async ({ run }) => {
       const output = await run(`git ls-remote ${REMOTE}; echo "[$PYTHONPATH] $XDG_CONFIG_HOME $PYTHONPYCACHEPREFIX"`)
-      expect(output).toMatch(/\[\] \S+\/login\/xdg_config_home \S+\/login\/pythonpycacheprefix/)
+      expect(output).toMatch(/\[\] \S+[\\/]login[\\/]xdg_config_home \S+[\\/]login[\\/]pythonpycacheprefix/)
     }))
 })
 

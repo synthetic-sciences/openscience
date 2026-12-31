@@ -118,4 +118,4 @@ jobs:
             test/sandbox/run-paths.test.ts test/sandbox/run-paths-record.test.ts test/sandbox/host-path.test.ts \
             test/sandbox/egress-sandbox.test.ts test/file/artifacts.test.ts test/server/github-publication.test.ts \
             test/compute/modal-plan.test.ts test/compute/ssh-plan.test.ts \
-            test/science/capability-validation.test.ts
+            test/science/capability-validation.test.ts test/tool/bash-login.test.ts
