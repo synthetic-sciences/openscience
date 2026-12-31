@@ -1635,8 +1635,9 @@ exec "$@"`
     const shell = windows ? path.join(Mxc.system()[0]!, "System32", "cmd.exe") : Shell.acceptable()
     const line = (command: string) => {
       if (!windows) return ["-c", command]
+      // With its folder: Windows can be set not to look for programs in the current one.
       fs.writeFileSync(path.join(work, "check.cmd"), `@echo off\r\n${command.replaceAll("%", "%%")} || exit /b 1\r\n`)
-      return ["/d", "/c", "check.cmd"]
+      return ["/d", "/c", ".\\check.cmd"]
     }
     // By its path: Git has another program with the name `find`.
     const filter = windows ? `"${path.join(path.dirname(shell), "find.exe")}"` : "grep"
