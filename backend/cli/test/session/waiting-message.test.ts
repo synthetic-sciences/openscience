@@ -601,6 +601,73 @@ test.each([
   20_000,
 )
 
+test.each([
+  ["a dead process", true],
+  ["nobody", false],
+] as const)(
+  "a finished answer without its final check, whose turn was held by %s, after a restart",
+  async (_, crashed) => {
+    using fake = provider(() => answer("Second answer"))
+    await using tmp = await tmpdir({ git: true, config: fake.config })
+    // The first check fails, so its result must reach the model.
+    await fs.writeFile(path.join(tmp.path, "check.sh"), "#!/bin/sh\necho run >> checks\n[ $(wc -l < checks) -gt 1 ]\n")
+    await Instance.provide({
+      directory: tmp.path,
+      init,
+      fn: async () => {
+        Bus.subscribe(PermissionNext.Event.Asked, async (event) => {
+          await PermissionNext.reply({ requestID: event.properties.id, reply: "once" })
+        })
+        const session = await Session.create({ workspace: "project" })
+        const asked = await SessionPrompt.prompt({
+          sessionID: session.id,
+          model,
+          agent: "research",
+          noReply: true,
+          parts: [{ type: "text", text: "The result must pass `sh check.sh`." }],
+        })
+        const now = Date.now()
+        const first = Identifier.ascending("message")
+        await Session.updateMessage({
+          id: first,
+          sessionID: session.id,
+          role: "assistant",
+          parentID: asked.info.id,
+          mode: "research",
+          agent: "research",
+          path: { cwd: tmp.path, root: tmp.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          modelID: model.modelID,
+          providerID: model.providerID,
+          finish: "stop",
+          time: { created: now, completed: now },
+        })
+        await Session.updatePart({
+          id: Identifier.ascending("part"),
+          messageID: first,
+          sessionID: session.id,
+          type: "text",
+          text: "First answer",
+        })
+        if (crashed) {
+          const dead = Bun.spawn(["true"])
+          await dead.exited
+          const lease = SessionPrompt.loopLeasePath(session.projectID, session.id)
+          await fs.mkdir(path.dirname(lease), { recursive: true })
+          await fs.writeFile(lease, JSON.stringify({ pid: dead.pid, token: "dead", created: now }))
+        }
+        expect(await SessionPrompt.resumeInterrupted()).toEqual(crashed ? [session.id] : [])
+        if (!crashed) return
+        await until("the turn to end", () => fake.requests.length && !SessionPrompt.activeController(session.id))
+        expect(fake.requests).toHaveLength(1)
+        expect(await Bun.file(path.join(tmp.path, "checks")).text()).toBe("run\nrun\n")
+      },
+    })
+  },
+  20_000,
+)
+
 test("Stop ends a running acceptance check", async () => {
   using fake = provider(() => answer("Done."))
   await using tmp = await tmpdir({ git: true, config: fake.config })

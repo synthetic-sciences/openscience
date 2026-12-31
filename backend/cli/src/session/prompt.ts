@@ -370,11 +370,11 @@ export namespace SessionPrompt {
         await recoverInterruptedTools(messages)
       })()
       if (!last) {
-        // The newest message may still wait for its answer, or a finished tool
-        // step for the next one. Only a turn that its process left behind starts
-        // it: after Stop or a failure it stays.
+        // The newest message may still wait for its answer, a finished tool step
+        // for the next one, or a finished answer for its final checks. Only a turn
+        // that its process left behind starts it: after Stop or a failure it stays.
         const newest = messages.at(-1)?.info
-        const waits = newest?.role === "user" || (newest?.finish === "tool-calls" && !newest.error)
+        const waits = newest?.role === "user" || (newest?.finish && !newest.error)
         if (session.parentID || !waits) continue
         if (!(await leftBehind(session).catch(() => false))) continue
       }
