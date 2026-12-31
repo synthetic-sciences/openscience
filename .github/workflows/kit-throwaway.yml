@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        terminal: ["0", "1"]
+        mode: [alone, parallel]
         again: [1, 2]
     runs-on: windows-11-arm
     timeout-minutes: 30
@@ -41,11 +41,9 @@ jobs:
           cygpath -w "$PWD/bun-windows-x64-baseline" >> "$GITHUB_PATH"
       - shell: pwsh
         env:
-          TERMINAL: ${{ matrix.terminal }}
-          ONLY: "18"
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\os-testing\sandbox-test\wxc-exec.exe
         run: |
-          $d = "$HOME\Desktop\os-testing"; New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item kit-throwaway\sandbox-test.ts os-testing\sandbox-test -Force
-          Move-Item os-testing\sandbox-test $d; Set-Location "$d\sandbox-test"
-          bun sandbox-test.ts
-          "RESULT"; Select-String -Path results\server.log -Pattern "service=git-bash" | ForEach-Object { $_.Line }
+          $archive = "$env:RUNNER_TEMP\git.exe"; $git = "$HOME\git298"
+          Invoke-WebRequest "https://github.com/git-for-windows/git/releases/download/v2.98.0-rc1.windows.1/PortableGit-2.98.0-rc1-64-bit.7z.exe" -OutFile $archive
+          Start-Process $archive -ArgumentList "-y","-o$git" -Wait
+          bun kit-throwaway/conditions.ts $git ${{ matrix.mode }}

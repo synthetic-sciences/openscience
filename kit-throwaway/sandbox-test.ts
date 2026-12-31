@@ -499,13 +499,7 @@ await test("8 the terminal and the Stop button", async (check) => {
       return answer ? JSON.parse(answer) : undefined
     }
     const session = await call("/session", { workspace: "project" })
-    const see = async (name: string) =>
-      console.log(`  SEE ${name}: ${(await cli("sandbox", "status")).text.match(/shell.*/)?.[0].slice(0, 90)}`)
-    if (process.env.TERMINAL === "0") await see("server runs")
-    const pty =
-      process.env.TERMINAL === "0"
-        ? "none"
-        : await call("/pty", { sessionID: session.id }).catch((error) => String(error))
+    const pty = await call("/pty", { sessionID: session.id }).catch((error) => String(error))
     check("the terminal starts", typeof pty !== "string", typeof pty === "string" ? pty : pty.command)
     if (typeof pty !== "string") {
       let screen = ""
@@ -529,9 +523,7 @@ await test("8 the terminal and the Stop button", async (check) => {
         await until(() => screen.includes("1337"), 20_000),
         short(screen.slice(-200)),
       )
-      await see("terminal open")
       socket.close()
-      await see("socket closed")
     }
     await call(`/session/${session.id}/prompt_async`, { parts: [{ type: "text", text: "LEADTASK go" }] })
     const beat = () =>
@@ -547,7 +539,6 @@ await test("8 the terminal and the Stop button", async (check) => {
       return beat()
     }
     check("a long command starts", await until(approve, 60_000))
-    await see("after the command")
     const begin = Date.now()
     await call(`/session/${session.id}/abort`)
     const took = Date.now() - begin
