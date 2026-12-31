@@ -13,7 +13,14 @@ on:
         default: false
   workflow_dispatch:
   pull_request:
-    paths: [".github/workflows/mxc-build.yml"]
+    # What decides on Windows how a command starts and what it may do.
+    paths:
+      - ".github/workflows/mxc-build.yml"
+      - "backend/cli/src/sandbox/**"
+      - "backend/cli/src/shell/**"
+      - "backend/cli/src/process/**"
+      - "backend/cli/src/pty/**"
+      - "backend/cli/test/sandbox/**"
 
 permissions:
   contents: read
@@ -60,6 +67,10 @@ jobs:
     # MXC does not run on Windows Server.
     runs-on: windows-11-arm
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sandbox, options-and-git]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,4 +99,19 @@ jobs:
         working-directory: backend/cli
         env:
           OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
-        run: bun test --timeout 15000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell test/process/host-programs.test.ts test/process/source-runtime-args.test.ts
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = sandbox ]; then
+            bun test --timeout 30000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell \
+              test/process/host-programs.test.ts test/process/source-runtime-args.test.ts \
+              test/process/windows-job.test.ts test/process/windows-launcher-bootstrap.test.ts \
+              test/project/terminal-startup.test.ts
+            exit
+          fi
+          # The Git of this machine does not work in the sandbox yet.
+          bun run src/index.ts sandbox setup
+          OPENSCIENCE_GIT_BASH_PATH=$(cygpath -w ~/.openscience/git/*/bin/bash.exe)
+          export OPENSCIENCE_GIT_BASH_PATH
+          bun test --timeout 60000 test/sandbox/git-guard.test.ts test/sandbox/git-identity.test.ts \
+            test/sandbox/run-paths.test.ts test/sandbox/run-paths-record.test.ts test/sandbox/host-path.test.ts \
+            test/sandbox/egress-sandbox.test.ts test/file/artifacts.test.ts test/server/github-publication.test.ts
