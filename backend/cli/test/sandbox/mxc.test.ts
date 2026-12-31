@@ -176,6 +176,9 @@ describe("programs installed for one user", () => {
     expect(found("R/bin/x64")).toEqual([path.join(root, "R")])
 
     await make("Python312/python.exe", "Documents/letter")
+    await make("msys64/mingw64/bin/python.exe", "msys64/mingw64/lib/python3.9/os.py", "tools/bin/python.exe")
+    expect(found("msys64/mingw64/bin")).toEqual([path.join(root, "msys64", "mingw64")])
+    expect(found("tools/bin")).toEqual([])
     const settings = path.join(root, "venv", "pyvenv.cfg")
     await Bun.write(settings, `home = ${path.join(root, "Python312")}\r\nversion = 3.12\r\n`)
     expect(found("venv/Scripts")).toEqual([path.join(root, "Python312")])

@@ -291,7 +291,12 @@ export namespace Sandbox {
     GitGuard.sweep(true)
   })
 
-  function runtimePath(temporary: string, runtime?: { python?: string; path?: string }) {
+  function runtimePath(temporary: string, runtime: { python?: string; path?: string } | undefined, b: SandboxBackend) {
+    const value = selectedPath(temporary, runtime)
+    return value !== undefined && b === "mxc" ? GitBash.withoutPrograms(value) : value
+  }
+
+  function selectedPath(temporary: string, runtime?: { python?: string; path?: string }) {
     if (!runtime?.python) return runtime?.path
     // Windows Python installations carry DLLs beside python.exe and cannot
     // rely on privileged symlink creation. Keep their selected directory first.
@@ -735,6 +740,13 @@ exec "$@"`
     if (has(folder, "Rscript.exe")) {
       const root = path.dirname(/^(x64|i386)$/i.test(path.basename(folder)) ? path.dirname(folder) : folder)
       return has(root, "library", "base") ? [root] : []
+    }
+    // MSYS2 keeps the library beside the folder of the programs.
+    if (has(folder, "python.exe") && /^bin$/i.test(path.basename(folder))) {
+      const root = path.dirname(folder)
+      return has(root, "lib") && fs.readdirSync(path.join(root, "lib")).some((name) => /^python3/i.test(name))
+        ? [root]
+        : []
     }
     // A virtual environment names its Python in a file. A command can change
     // that file, so only a folder that has a Python counts, and never a network
@@ -1410,7 +1422,7 @@ exec "$@"`
       if (input.runtime?.python && process.platform !== "win32") {
         const temporary = privateTemp()
         try {
-          const selectedPath = runtimePath(temporary, input.runtime)!
+          const selectedPath = runtimePath(temporary, input.runtime, b)!
           return {
             file: `export PATH='${selectedPath.replaceAll("'", "'\\''")}'; ${input.command}`,
             useShell: input.shell,
@@ -1441,7 +1453,7 @@ exec "$@"`
       })
       const s = launchSpec([shell.file, "-c", input.command], policy, {
         temporary,
-        runtimePath: runtimePath(temporary, input.runtime),
+        runtimePath: runtimePath(temporary, input.runtime, b),
         agent: input.agent,
         approved: input.escalateNetwork,
       })
@@ -1520,7 +1532,7 @@ exec "$@"`
     }
     const temporary = privateTemp()
     try {
-      const selectedPath = runtimePath(temporary, input.runtime)
+      const selectedPath = runtimePath(temporary, input.runtime, b)
       const args = typeof input.args === "function" ? input.args(selectedPath) : input.args
       if (b === "none") {
         const { argv, environment } = load(input.file, args)

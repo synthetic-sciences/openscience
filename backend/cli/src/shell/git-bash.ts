@@ -46,6 +46,15 @@ export namespace GitBash {
     return /^(usr|mingw64|clangarm64)$/i.test(path.basename(parent)) ? path.dirname(parent) : parent
   }
 
+  /** A PATH without the programs of any Git Bash. Those of an older one crash in
+   * the sandbox, and a working bash adds its own when it starts. */
+  export function withoutPrograms(value: string) {
+    return value
+      .split(path.delimiter)
+      .filter((folder) => !fs.existsSync(path.join(folder, "msys-2.0.dll")))
+      .join(path.delimiter)
+  }
+
   const tried = new Map<string, string | undefined>()
 
   /** Why this bash cannot use a subshell and a pipe in the sandbox. Undefined when it can. */

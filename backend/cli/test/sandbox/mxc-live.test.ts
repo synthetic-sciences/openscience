@@ -321,6 +321,26 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
     }
   }, 240_000)
 
+  test("a job does not use the programs of an older Git Bash on the PATH", async () => {
+    const dir = await folder()
+    const bash = await GitBash.install()
+    const older = "C:\\Program Files\\Git\\usr\\bin"
+    expect(existsSync(path.join(older, "sleep.exe"))).toBe(true)
+    const wrapped = Sandbox.wrapArgv({
+      file: bash,
+      // As a compute job sets it.
+      args: (value) => ["-lc", `PATH=$(cygpath -up '${value}'):$PATH; sleep 0 && echo "$(cat word)"`],
+      runtime: { path: [older, process.env.PATH].join(path.delimiter) },
+      workspace: [dir],
+      options: { enabled: true, network: "deny", onUnavailable: "error" },
+    })
+    await Bun.write(path.join(dir, "word"), "DONE")
+    const child = Bun.spawn([wrapped.file, ...wrapped.args], { cwd: dir, stdin: "ignore", stdout: "pipe" })
+    expect(await new Response(child.stdout).text()).toContain("DONE")
+    await child.exited
+    Sandbox.cleanup(wrapped)
+  }, 180_000)
+
   test("a Git and a Python that are installed for one user start", async () => {
     const dir = await folder()
     const bash = await GitBash.install()
