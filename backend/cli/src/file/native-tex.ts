@@ -21,6 +21,8 @@ export namespace NativeTex {
   }
 
   export function unavailable() {
+    // MiKTeX does not start in MXC, and latexmk needs a Perl that does.
+    if (Sandbox.backend() === "mxc") return "Paper builds do not work in the Windows sandbox yet."
     if (!compiler()) return "Install latexmk and pdfLaTeX on the server, then reopen paper mode."
     if (Sandbox.backend() === "none")
       return "Paper builds need a local process sandbox. On Linux, install bubblewrap and enable user namespaces. macOS uses Seatbelt."

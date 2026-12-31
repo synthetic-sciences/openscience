@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { cp } from "node:fs/promises"
 import path from "node:path"
 import { NativeTex } from "../../src/file/native-tex"
+import { Sandbox } from "../../src/sandbox/sandbox"
 import { PublicationFile } from "../../src/file/publication"
 import { Instance } from "../../src/project/instance"
 import { tmpdir, trustProject } from "../fixture/fixture"
@@ -15,6 +16,11 @@ test("reports the included source file and line from a TeX compiler diagnostic",
     path: path.join(root, "chapter.tex"),
     line: 12,
   })
+})
+
+test.skipIf(process.platform !== "win32")("Windows says that paper builds do not work there", () => {
+  if (Sandbox.backend() === "mxc") expect(NativeTex.unavailable()).toContain("Windows sandbox")
+  else expect(NativeTex.unavailable()).toBeTruthy()
 })
 
 test.skipIf(Boolean(NativeTex.unavailable()))(
