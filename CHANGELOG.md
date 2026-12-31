@@ -19,6 +19,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
+- On Windows, R cells return their result. Before, each cell ended with "Cell execution timed out".
+- On Windows, Prettier, Biome and the TypeScript language server of a project also start when the path of the project has a space.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
