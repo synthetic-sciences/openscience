@@ -4,6 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
+import { GitIdentity } from "../sandbox/git-identity"
 import { GitRead } from "../sandbox/git-read"
 import { Filesystem } from "../util/filesystem"
 import { SafeFileIO } from "./safe-io"
@@ -27,7 +28,7 @@ export namespace ArtifactFile {
       LANG: process.env.LANG ?? "C",
       GIT_CEILING_DIRECTORIES: path.dirname(root),
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_GLOBAL: GitIdentity.NONE,
       GIT_TERMINAL_PROMPT: "0",
       ...gitSafety({}),
     }

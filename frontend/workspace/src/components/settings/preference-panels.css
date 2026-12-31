@@ -81,7 +81,8 @@
   white-space: nowrap;
 }
 
-.settings-preference-status[data-tone="warning"] {
+.settings-preference-status[data-tone="warning"],
+.settings-row[data-tone="warning"] strong {
   color: var(--color-text-warning);
 }
 

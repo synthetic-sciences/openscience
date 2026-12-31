@@ -930,7 +930,7 @@ exec "$@"`
     // Found here rather than granted, so one that cannot be looked up is only left out.
     const runtimeInputs = [
       ...runtimeReadRoots(input.entrypoints ?? []),
-      ...[GitIdentity.file()].filter((file) => file !== os.devNull),
+      ...[GitIdentity.file()].filter((file) => file !== GitIdentity.NONE),
     ]
     const grantedInputs = [
       ...input.workspace,

@@ -97,6 +97,8 @@ const Sandbox: Component = () => {
       requireProjectTrust: false,
     }
   const status = () => data()?.status
+  /** Windows: no command can start until a Git Bash that works in the sandbox is there. */
+  const needsShell = () => config().enabled !== false && data()?.shell?.ok === false
   const unavailable = () => data.loading || !!data.error
   const busy = (key: WriteKey) => busyKeys().has(key)
   const setKeyBusy = (key: WriteKey, value: boolean) => {
@@ -244,6 +246,25 @@ const Sandbox: Component = () => {
               </Show>
             }
           >
+            <Show when={needsShell()}>
+              <Section title="Git Bash">
+                <div class="settings-card settings-preferences-card">
+                  <div class="settings-row settings-sandbox-control-row" role="alert" data-tone="warning">
+                    <div class="settings-row-copy">
+                      <strong>Commands cannot start yet</strong>
+                      <span>
+                        They need a Git Bash that works in the sandbox. This downloads one of 70 MB, which only
+                        OpenScience uses.
+                      </span>
+                    </div>
+                    <Button size="small" variant="primary" disabled={settingUp()} onClick={setUp}>
+                      {settingUp() ? "Setting up…" : "Set up"}
+                    </Button>
+                  </div>
+                </div>
+              </Section>
+            </Show>
+
             <Section
               title="Protection"
               description={
@@ -304,8 +325,11 @@ const Sandbox: Component = () => {
                             </button>
                           </span>
                         </span>
-                        <span class="settings-preference-status" data-tone={s().available ? undefined : "warning"}>
-                          {s().available ? "Available" : "Unavailable"}
+                        <span
+                          class="settings-preference-status"
+                          data-tone={s().available && !needsShell() ? undefined : "warning"}
+                        >
+                          {!s().available ? "Unavailable" : needsShell() ? "Setup needed" : "Available"}
                         </span>
                       </div>
                       <Show when={showBackendDetails()}>
@@ -495,25 +519,6 @@ const Sandbox: Component = () => {
                   </Show>
                 </div>
               </Section>
-
-              <Show when={data()?.shell && !data()!.shell!.ok}>
-                <Section title="Git Bash">
-                  <div class="settings-card settings-preferences-card">
-                    <div class="settings-row settings-sandbox-control-row">
-                      <div class="settings-row-copy">
-                        <strong>Commands cannot start yet</strong>
-                        <span>
-                          They need a Git Bash that works in the sandbox. This downloads one of 70 MB, which only
-                          OpenScience uses.
-                        </span>
-                      </div>
-                      <Button size="small" variant="primary" disabled={settingUp()} onClick={setUp}>
-                        {settingUp() ? "Setting up…" : "Set up"}
-                      </Button>
-                    </div>
-                  </div>
-                </Section>
-              </Show>
 
               <Section title="Containment test">
                 <div class="settings-card settings-preferences-card">

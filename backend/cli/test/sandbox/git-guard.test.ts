@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { $ } from "bun"
 import fs from "fs"
-import os from "os"
 import path from "path"
 import { GitGuard } from "../../src/sandbox/git-guard"
+import { GitIdentity } from "../../src/sandbox/git-identity"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { tmpdir } from "../fixture/fixture"
 
@@ -25,7 +25,7 @@ async function sandboxed(command: string, cwd: string, workspace: string[], extr
   try {
     // As the app runs it: macOS shows a sandboxed git that ~/.gitconfig exists,
     // and git stops when it cannot read it.
-    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull }
+    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: GitIdentity.NONE }
     const proc = Bun.spawn([plan.file, ...plan.args], { cwd, env, stdout: "pipe", stderr: "pipe" })
     const [exit, stdout, stderr] = await Promise.all([
       proc.exited,

@@ -1,7 +1,6 @@
 import { execFile } from "child_process"
 import { createHash, randomUUID } from "crypto"
 import fs from "fs/promises"
-import os from "os"
 import path from "path"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
@@ -17,14 +16,17 @@ import { AtomicRename } from "@/util/atomic-rename"
  * still outranks it.
  */
 export namespace GitIdentity {
+  /** An empty config file. Git on Windows cannot open `os.devNull`, which is `\\.\nul`. */
+  export const NONE = process.platform === "win32" ? "NUL" : "/dev/null"
+
   const files = new Map<string, string>()
 
   /** The file for the current project, or the null device before `init`. */
   export function file() {
     try {
-      return files.get(Instance.directory) ?? os.devNull
+      return files.get(Instance.directory) ?? NONE
     } catch {
-      return os.devNull
+      return NONE
     }
   }
 

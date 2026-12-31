@@ -8,7 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- On Windows 11 (version 24H2 or later, with current updates), the agent's commands, notebooks, searches, local compute jobs and local connectors now run in a sandbox, as on macOS and Linux. They reach only the project and the folders you allow, and have no network until you approve it. The options `--sandbox-*` and `--deny` of `openscience run` and **Only listed hosts** work there too. Commands need a Git Bash that works in the sandbox, and Git for Windows before 2.98 does not: run `openscience sandbox setup` once, or choose **Set up** in **Customize → Sandbox**. SECURITY.md lists the known limits.
+- On Windows 11 (version 24H2 or later, with current updates), the agent's commands, notebooks, searches, local compute jobs and local connectors now run in a sandbox, as on macOS and Linux. They reach only the project and the folders you allow, and have no network until you approve it. The options `--sandbox-*` and `--deny` of `openscience run` and **Only listed hosts** work there too. Commands need a Git Bash that works in the sandbox, and Git for Windows before 2.98 does not: run `openscience sandbox setup` once, or choose **Set up** in the warning above the message box or in **Customize → Sandbox**. SECURITY.md lists the known limits.
 
 - A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
 - When OpenScience stops unexpectedly right after a tool finished, the turn now continues after the restart.
@@ -26,6 +26,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - On Windows, R cells return their result. Before, each cell ended with "Cell execution timed out".
 - On Windows, Prettier, Biome and the TypeScript language server of a project also start when the path of the project has a space.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
+- On Windows, OpenScience reads the Git state of a project again, so a reviewed report can be finalized and commits can be published to GitHub. Before, each of these Git commands failed.
 
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
 
