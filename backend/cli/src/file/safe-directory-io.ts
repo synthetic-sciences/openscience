@@ -343,6 +343,7 @@ export namespace SafeDirectoryIO {
 
   /** The object at `target`, reached from the root without following a link. */
   export async function locate(target: string) {
+    if (process.platform === "win32") return WindowsSafeIO.locate(target)
     const api = native()
     // On Linux, O_PATH needs only search permission, as an ordinary lookup does.
     const flags = FS.O_NOFOLLOW | O_CLOEXEC | (process.platform === "linux" ? 0x200000 : FS.O_RDONLY | FS.O_NONBLOCK)
@@ -706,6 +707,7 @@ export namespace SafeDirectoryIO {
     content: string | Uint8Array | AsyncIterable<Uint8Array>,
     options: Pick<Options, "afterVerify"> & { mode?: number } = {},
   ) {
+    if (process.platform === "win32") return WindowsSafeIO.put(target, content, options)
     const api = native()
     const resolved = direct(target)
     const parent = await directory(resolved.path)
@@ -758,6 +760,7 @@ export namespace SafeDirectoryIO {
   }
 
   export async function unlinkFile(target: string) {
+    if (process.platform === "win32") return WindowsSafeIO.unlink(target)
     const resolved = direct(target)
     const parent = await openExisting(resolved.parent)
     try {
