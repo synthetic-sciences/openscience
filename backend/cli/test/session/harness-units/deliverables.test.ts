@@ -313,6 +313,25 @@ describe("Deliverables.detect", () => {
   })
 })
 
+describe("Deliverables.detect when the output is text in the answer", () => {
+  test("a command to run and show names no file that is owed", () => {
+    for (const lead of [
+      "Show me the exact output of each:",
+      "Use the shell tool, and show the exact output:",
+      "Give me the output of",
+    ])
+      expect(Deliverables.detect(`${lead} 1) cat inputs/a.txt 2) cat inputs/b.txt > /dev/null`)).not.toContain("a.txt")
+    expect(Deliverables.detect("Show me the output of cat notes.txt")).toEqual([])
+    expect(Deliverables.detect("Output results/out.csv")).toEqual(["results/out.csv"])
+    expect(Deliverables.detect("Show me the plot, then write results/out.csv")).toEqual(["results/out.csv"])
+  })
+
+  test("a path in the home folder is not looked for in another place", () => {
+    for (const file of ["~/.openscience/auth.json", "$HOME/Desktop/out.txt", "${HOME}/out.txt"])
+      expect(Deliverables.detect(`Write ${file} and results/out.csv`)).toEqual(["results/out.csv"])
+  })
+})
+
 describe("Deliverables.detect when the person says to hold off", () => {
   const table = "The table goes to results/final_v5.csv with columns run,macro_f1. "
   test.each([

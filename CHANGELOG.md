@@ -27,6 +27,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - On Windows, Prettier, Biome and the TypeScript language server of a project also start when the path of the project has a space.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 - On Windows, OpenScience reads the Git state of a project again, so a reviewed report can be finalized and commits can be published to GitHub. Before, each of these Git commands failed.
+- A request to show the output of a command no longer makes OpenScience ask for the files that the command names. A path that starts with `~/` or `$HOME/` is no longer looked for in a wrong folder.
 
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
 
