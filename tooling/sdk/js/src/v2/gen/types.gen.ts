@@ -2693,7 +2693,7 @@ export type LayoutConfig = "auto" | "stretch"
  */
 export type SandboxConfig = {
   /**
-   * Run local terminals, kernels, and shell commands inside an OS sandbox (macOS Seatbelt / Linux bubblewrap) that confines writes to authorized project roots. Enabled by default; an explicit false selects full host access.
+   * Run the agent's shell commands, kernels, and local jobs inside an OS sandbox (macOS Seatbelt / Linux bubblewrap / Windows MXC) that confines writes to authorized project roots. Enabled by default; an explicit false selects full host access.
    */
   enabled?: boolean
   /**

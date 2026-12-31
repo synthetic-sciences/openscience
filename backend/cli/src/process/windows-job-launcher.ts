@@ -267,7 +267,12 @@ export namespace WindowsJobLauncher {
         stdio: "inherit",
       })
       for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        process.on(signal, () => child.kill(signal))
+        process.on(signal, () => {
+          // Windows gives Ctrl+C to every program of a terminal, so the shell has
+          // it already. `kill` would end the shell at once.
+          if (signal === "SIGINT" && process.stdin.isTTY) return
+          child.kill(signal)
+        })
       }
       return new Promise<number>((resolve, reject) => {
         child.once("error", reject)
