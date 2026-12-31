@@ -198,6 +198,60 @@ test("a stated check that fails continues the turn with the grader's output, and
   }
 })
 
+test("one Deny ends the check for its turn; the next turn asks again, and a banned token is still reported", async () => {
+  const root = { value: "" }
+  const fixture = server(root)
+  const asked: string[] = []
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    root.value = tmp.path
+    await fs.writeFile(path.join(tmp.path, "check.sh"), "#!/bin/sh\ntouch ran\nexit 1\n")
+    await fs.mkdir(path.join(tmp.path, "src"))
+    await fs.writeFile(path.join(tmp.path, "src", "a.lean"), "theorem x := sorry\n")
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        Bus.subscribe(PermissionNext.Event.Asked, async (event) => {
+          if (event.properties.patterns.includes("sh check.sh")) asked.push(event.properties.id)
+          await PermissionNext.reply({
+            requestID: event.properties.id,
+            reply: event.properties.patterns.includes("sh check.sh") ? "reject" : "once",
+          })
+        })
+        const session = await Session.create({ workspace: "project" })
+        const send = (text: string) =>
+          SessionPrompt.prompt({
+            sessionID: session.id,
+            model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+            agent: "research",
+            parts: [{ type: "text", text }],
+          })
+        const notes = async () =>
+          (await Session.messages({ sessionID: session.id }))
+            .flatMap((message) => message.parts)
+            .flatMap((part) => (part.type === "text" && part.synthetic ? [part.text] : []))
+            .filter((text) => text.includes("acceptance checks the request states"))
+
+        await send("Your work must pass `sh check.sh` (run from the project root).")
+        expect(asked).toHaveLength(1)
+        expect(await notes()).toEqual([])
+
+        // The token check needs no permission: it goes on without the command.
+        HarnessState.get(session.id).acceptance.banned = [{ tokens: ["sorry"], scope: "src" }]
+        await send("Now finish the proof.")
+        expect(asked).toHaveLength(2)
+        const reported = await notes()
+        expect(reported.length).toBeGreaterThan(0)
+        expect(reported.every((text) => text.includes("sorry") && !text.includes("check.sh"))).toBe(true)
+        expect(await Bun.file(path.join(tmp.path, "ran")).exists()).toBe(false)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
 test("switching the unit off removes the check", async () => {
   const unit = await AcceptanceUnit({} as PluginInput)
   expect(HarnessState.enabled({ harness: { acceptance: false } } as never, "acceptance")).toBe(false)

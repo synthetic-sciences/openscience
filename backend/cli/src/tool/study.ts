@@ -133,7 +133,8 @@ export const StudyTool = Tool.define("study", {
     hypothesis: z.string().trim().max(4_000).optional().describe("The testable prediction; create or update."),
     metric: z.string().trim().min(1).max(120).optional(),
     direction: Experiments.Direction.optional(),
-    target: Experiments.Target.optional(),
+    // A plain union keeps the anyOf schema, as in the compute tool.
+    target: z.union(Experiments.Target.options).optional(),
     concurrency: z.number().int().min(1).max(64).optional(),
     kill_criteria: z
       .string()

@@ -1,4 +1,5 @@
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { Storage } from "@/storage/storage"
 
 /** Imported provider evidence stays separate from model estimates and Wallet receipts. */
@@ -19,7 +20,7 @@ export namespace BillingImport {
               billing_id: Identifier,
               kind: z.enum(["charge", "credit"]).default("charge"),
               provider_request_id: Identifier.optional(),
-              occurred_at: z.string().datetime({ offset: true }),
+              occurred_at: datetime({ offset: true }),
               model: z.string().trim().min(1).max(256).optional(),
               requested_model: z.string().trim().min(1).max(256).optional(),
               amount_usd: Amount,

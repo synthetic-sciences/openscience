@@ -378,7 +378,9 @@ test("keep-warm does nothing with the switch off or before the gateway is known"
     await Bun.sleep(200)
     expect(sessionsOpened).toHaveLength(0)
     process.env["OPENSCIENCE_MANAGED_H2"] = "1"
-    expect(await until(() => sessionsOpened.length === 1)).toBe(true) // sync finished: warms
+    // sync finished: warms. Wait for the warm-up request too: one that arrives
+    // after this test ends would be counted by the next.
+    expect(await until(() => sessionsOpened.length === 1 && health() === 1)).toBe(true)
   } finally {
     restore()
   }

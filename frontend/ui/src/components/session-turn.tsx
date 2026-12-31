@@ -31,7 +31,7 @@ import {
   untrack,
 } from "solid-js"
 import { DiffChanges } from "./diff-changes"
-import { Message, Part, QuestionPrompt } from "./message-part"
+import { Message, Part, PermissionPrompt, QuestionPrompt } from "./message-part"
 import {
   artifactTypeLabel,
   artifactActions,
@@ -670,6 +670,11 @@ export function SessionTurn(
   const nextPermission = createMemo(() => permissions()[0])
   const questions = createMemo(() => data.store.question?.[props.sessionID] ?? emptyQuestions)
   const nextQuestion = createMemo(() => questions()[0])
+  // No tool part can show this request, so the last turn shows it by itself.
+  const looseRequest = createMemo(() => {
+    const request = nextPermission()
+    return request && !request.tool && isLastUserMessage() ? request : undefined
+  })
   const requestTool = createMemo(() => nextPermission()?.tool ?? nextQuestion()?.tool)
   const requestMessage = createMemo(() => {
     const tool = requestTool()
@@ -1269,6 +1274,14 @@ export function SessionTurn(
                           )}
                         </Show>
                       </div>
+                    </Show>
+                    {/* Keyed: the next request is a new card, not this one's answer. */}
+                    <Show when={looseRequest()} keyed>
+                      {(request) => (
+                        <div data-slot="session-turn-permission-parts">
+                          <PermissionPrompt request={request} />
+                        </div>
+                      )}
                     </Show>
                     <Show when={requestParts().length === 0 && requestMessage() && nextQuestion()}>
                       <div data-slot="session-turn-permission-parts">

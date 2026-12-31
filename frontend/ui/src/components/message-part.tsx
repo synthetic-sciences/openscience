@@ -25,6 +25,7 @@ import {
   ToolPart,
   UserMessage,
   Todo,
+  PermissionRequest,
   QuestionRequest,
   QuestionAnswer,
   QuestionInfo,
@@ -2453,6 +2454,43 @@ ToolRegistry.register({
 })
 
 // --- End Colab Plugin Tool Renderers ---
+
+/** The card for a permission request that no tool call in the transcript owns,
+ * such as the check that runs after a finished answer. */
+export function PermissionPrompt(props: { request: PermissionRequest }) {
+  const data = useData()
+  const respond = (response: PermissionReply, patterns?: string[]) =>
+    data.respondToPermission?.({
+      sessionID: props.request.sessionID,
+      permissionID: props.request.id,
+      response,
+      patterns,
+    })
+  // The card shortens a command and leaves the rest to the tool row above it.
+  // There is no such row here, so everything that is approved is shown.
+  const subject = () => {
+    const shell = props.request.metadata?.shell as { command?: unknown } | undefined
+    if (typeof shell?.command === "string" && shell.command.trim()) return shell.command
+    return [props.request.permission, ...props.request.patterns].join("\n")
+  }
+  return (
+    <div
+      data-component="tool-part-wrapper"
+      data-permission="true"
+      data-session-id={props.request.sessionID}
+      data-request-permission={props.request.permission}
+    >
+      <div data-component="shell-output">
+        <div data-component="tool-output" data-scrollable>
+          <pre>
+            <code>{subject()}</code>
+          </pre>
+        </div>
+      </div>
+      <PermissionActions respond={respond} metadata={props.request.metadata} commandShown />
+    </div>
+  )
+}
 
 export function QuestionPrompt(props: { request: QuestionRequest }) {
   const data = useData()

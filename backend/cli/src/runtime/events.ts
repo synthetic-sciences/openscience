@@ -394,6 +394,15 @@ export namespace RuntimeEvents {
     return undefined
   }
 
+  /** Whether the session's run was live when its process died; undefined when the
+   * session has no open run. One that the person asked to stop was not abandoned. */
+  export async function abandoned(sessionID: string) {
+    const journal = await read(sessionID)
+    if (!journal.activeRunID || !journal.activeOwner) return
+    if (journal.cancelRequest?.runID === journal.activeRunID) return false
+    return !(await ProcessIdentity.owns(journal.activeOwner.pid, journal.activeOwner.identity))
+  }
+
   export async function begin(input: {
     sessionID: string
     runID: string

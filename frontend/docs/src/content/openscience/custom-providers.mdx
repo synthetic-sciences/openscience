@@ -123,6 +123,26 @@ This allows twenty minutes without new readable output. Set an individual option
 
 Review partial results before retrying a timed-out request. Your service may already have processed part of it. A request that timed out before any model output arrived is sent once more automatically as a new request; the service may bill both.
 
+## Servers without a finish reason
+
+A tool call runs only after the service ends its reply with a known finish reason, such as `stop` or `tool_calls`. Without one, a complete reply looks the same as a lost connection, so the tool does not run and the turn stops with an explanation. Replies without tool calls are not affected.
+
+Some local OpenAI-compatible servers never send a finish reason. If you trust such a server, set `requireStreamCompletion` to `false` in that provider's options:
+
+```json
+{
+  "provider": {
+    "my-provider": {
+      "options": {
+        "requireStreamCompletion": false
+      }
+    }
+  }
+}
+```
+
+Set it to `true` to also report a text reply that ends without a finish reason and token usage. Ace always uses the strict check.
+
 ## Set a Base URL in Models
 
 In **Customize → Models → Connections → Add key**, select the provider, enter its key, and set **Base URL**. This overrides that provider's endpoint globally; it does not create a separate model catalog. Custom model IDs still belong in a provider block as shown above.

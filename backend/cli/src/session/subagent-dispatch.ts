@@ -1,5 +1,5 @@
 import { Decimal } from "decimal.js"
-import type { LanguageModelUsage, ProviderMetadata } from "ai"
+import type { ProviderMetadata } from "ai"
 import type { Provider } from "@/provider/provider"
 import type { AccessRoute } from "./access-route"
 import { ManagedPricing } from "@/provider/managed-pricing"
@@ -152,7 +152,7 @@ export namespace SubagentDispatch {
     )
   }
   export async function complete(
-    input: Context & { callID: string; usage: LanguageModelUsage; metadata?: ProviderMetadata; tier?: string },
+    input: Context & { callID: string; usage: UsageLogging.Usage; metadata?: ProviderMetadata; tier?: string },
   ) {
     const state = await SubagentBudget.read(input.sessionID)
     if (!state) return

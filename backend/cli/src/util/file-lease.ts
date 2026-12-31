@@ -77,6 +77,12 @@ export namespace FileLease {
     return !!stat && Date.now() - stat.mtimeMs > grace
   }
 
+  /** Whether the process that held this lease ended without giving it back. */
+  export async function leftover(filepath: string) {
+    const current = await owner(filepath)
+    return exactOwner(current) && !running(current.pid)
+  }
+
   function cancelled(signal?: AbortSignal) {
     signal?.throwIfAborted()
   }

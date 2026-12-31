@@ -1560,7 +1560,7 @@ export const SETTINGS_STYLES = `
 }
 @container settings-nav (max-height: 540px) {
   .settings-nav__section .settings-nav__item {
-    min-height: max(30px, (100cqh - 28px) / var(--settings-panels));
+    min-height: max(28px, (100cqh - 28px) / var(--settings-panels));
   }
   .settings-nav__section + .settings-nav__section::before {
     margin-block: var(--settings-space-1);

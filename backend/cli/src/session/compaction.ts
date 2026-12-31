@@ -1102,7 +1102,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
           // for thinking the summarizer never needed. The standalone call
           // strips media the summarizer never needs.
           ...SystemPrompt.withSessionContext(
-            MessageV2.toModelMessages(
+            await MessageV2.toModelMessages(
               head,
               model,
               shared

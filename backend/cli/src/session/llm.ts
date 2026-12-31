@@ -1,11 +1,10 @@
+import type { LanguageModelV2StreamPart } from "@ai-sdk/provider"
 import { Installation } from "@/installation"
 import { Provider } from "@/provider/provider"
 import { Log } from "@/util/log"
 import {
   streamText,
-  wrapLanguageModel,
   type ModelMessage,
-  type StreamTextResult,
   type Tool,
   type ToolSet,
   tool,
@@ -60,14 +59,15 @@ export namespace LLM {
     retries?: number
     trace?: { messageID: string; attempt: number }
     route?: string
+    /** Run the tool calls of a stream that ended cleanly without a recognized
+     * finish reason. Off by default: a reply that was cut off looks the same. */
+    allowUnknownFinish?: boolean
     onModelResolved?: (model: Provider.Model) => void
     onReasoningEffortResolved?: (effort: string | undefined) => void | Promise<void>
     /** Response headers arrived for a provider stream request; the body may
      * still be a keepalive-only prefix, so this is not first output. */
     onResponse?: () => void
   }
-
-  export type StreamOutput = StreamTextResult<ToolSet, unknown>
 
   // Share the exact header selection with context preflight. An agent with a
   // prompt of its own replaces the model-family header. Codex sends the header
@@ -347,7 +347,11 @@ export namespace LLM {
     if (allowance?.notice && !input.small)
       providerMessages.push({ role: "user", content: `<system-reminder>${allowance.notice}</system-reminder>` })
     const maxOutputTokens = isCodex ? undefined : (allowance?.maxOutputTokens ?? requestedOutputTokens)
-    const activeTools = allowance?.wrapup ? [] : configuredTools
+    const activeTools = allowance?.wrapup
+      ? []
+      : configuredTools.length && tools.invalid
+        ? [...configuredTools, "invalid"]
+        : configuredTools
     const calls = ModelCallTrace.create({
       context: {
         ...parent,
@@ -372,6 +376,17 @@ export namespace LLM {
             l.warn("could not persist trace record"),
           )
         : undefined
+    function normalize(params: Parameters<typeof language.doStream>[0]) {
+      // The provider boundary also handles binary data in file parts.
+      const prompt = ProviderTransform.message(restoreToolMedia(params.prompt as ModelMessage[]), input.model, options)
+      return {
+        ...params,
+        prompt: prompt as typeof params.prompt,
+        // SDK 6 validates repaired calls against its active tools. The repair
+        // tool is available to that validator but never sent to the provider.
+        tools: params.tools?.filter((tool) => tool.name !== "invalid"),
+      }
+    }
     const result = streamText({
       onChunk({ chunk }) {
         if (!binding || (chunk.type !== "text-delta" && chunk.type !== "reasoning-delta")) return
@@ -456,34 +471,27 @@ export namespace LLM {
         ...headers,
       },
       maxRetries: input.retries ?? 0,
+      // The prompt builder above owns the system blocks and their cache boundaries.
+      allowSystemInMessages: true,
       messages: providerMessages,
-      model: wrapLanguageModel({
-        model: language,
-        middleware: [
-          {
-            async transformParams(args) {
-              // Apply for both stream and generate: message normalization does
-              // caching, image-mime correction, unsupported-part downgrade, and
-              // the providerOptions remap. Gating on "stream" only meant any
-              // non-stream call (structured output, a provider that internally
-              // does doGenerate) would bypass all of it and could crash on an
-              // unsupported file part.
-              if (args.type === "stream" || args.type === "generate") {
-                // @ts-expect-error
-                args.params.prompt = ProviderTransform.message(args.params.prompt, input.model, options)
-              }
-              return args.params
-            },
-            async wrapStream(args) {
-              // doStream settles when the response headers arrive, before any
-              // body chunk is read: the exact "waiting for first token" edge.
-              const result = await Provider.withRequestContext(calls.context, () => args.doStream())
-              input.onResponse?.()
-              return result
-            },
-          },
-        ],
-      }),
+      // AI SDK 6 adapts V2 providers inside streamText. Keep request tracing
+      // on the original model so it covers the provider fetch and its headers.
+      model: {
+        specificationVersion: language.specificationVersion,
+        modelId: language.modelId,
+        provider: language.provider,
+        supportedUrls: language.supportedUrls,
+        doGenerate: (params) => language.doGenerate(normalize(params)),
+        async doStream(params) {
+          const result = await Provider.withRequestContext(calls.context, () => language.doStream(normalize(params)))
+          input.onResponse?.()
+          const guard = finishGuard({
+            textOnly: params.toolChoice?.type === "none",
+            allowUnknownFinish: input.allowUnknownFinish,
+          })
+          return { ...result, stream: result.stream.pipeThrough(guard) }
+        },
+      },
       experimental_telemetry: {
         isEnabled: false,
         recordInputs: false,
@@ -492,6 +500,72 @@ export namespace LLM {
     })
     await harness
     return result
+  }
+
+  /** SDK 6 renames tool-result media to image-data and file-data, which the V2
+   * provider adapters do not know: they drop it or send null in its place. */
+  export function restoreToolMedia(messages: ModelMessage[]): ModelMessage[] {
+    return messages.map((message) => {
+      if (message.role !== "tool") return message
+      return {
+        ...message,
+        content: message.content.map((part) => {
+          if (part.type !== "tool-result" || part.output.type !== "content") return part
+          return {
+            ...part,
+            output: {
+              ...part.output,
+              value: part.output.value.map((item) =>
+                item.type === "image-data" || item.type === "file-data"
+                  ? { type: "media" as const, mediaType: item.mediaType, data: item.data }
+                  : item,
+              ),
+            },
+          }
+        }),
+      }
+    })
+  }
+
+  /** Decides what the SDK may do at the provider finish. It runs local tools
+   * only after "stop" or "tool-calls" and treats a tool call under
+   * `toolChoice: "none"` as fatal. */
+  export function finishGuard(input: { textOnly: boolean; allowUnknownFinish?: boolean }) {
+    const seen = { error: false, call: false, text: false }
+    return new TransformStream<LanguageModelV2StreamPart, LanguageModelV2StreamPart>({
+      transform(part, controller) {
+        if (part.type === "error") seen.error = true
+        if (part.type === "text-delta" && part.delta.trim()) seen.text = true
+        if (part.type === "tool-call") seen.call = true
+        // The request forbade tools, so a call is noise beside the answer.
+        if (
+          input.textOnly &&
+          (part.type.startsWith("tool-input-") || part.type === "tool-call" || part.type === "tool-result")
+        )
+          return
+        if (part.type !== "finish") return controller.enqueue(part)
+        // Some adapters replay an earlier tool_calls finish reason when flushing
+        // after a provider error. Preserve usage, but never authorize those calls.
+        if (seen.error) return controller.enqueue({ ...part, finishReason: "error" })
+        if (input.textOnly && seen.call) {
+          // Only the call's own reason goes with it. A reply that was cut off or
+          // blocked must still say so, or a partial answer passes as complete.
+          if (seen.text)
+            return controller.enqueue(part.finishReason === "tool-calls" ? { ...part, finishReason: "stop" } : part)
+          controller.enqueue({
+            type: "error",
+            error: new Error("The model called a tool when it had to answer in text, so there is no answer to use."),
+          })
+          return controller.enqueue({ ...part, finishReason: "error" })
+        }
+        // Some OpenAI-compatible servers never send a finish reason the adapter
+        // knows ("other" from the OpenRouter adapter when none arrived). The
+        // person vouches for such a server in the provider's options.
+        if ((part.finishReason === "unknown" || part.finishReason === "other") && seen.call && input.allowUnknownFinish)
+          return controller.enqueue({ ...part, finishReason: "tool-calls" })
+        controller.enqueue(part)
+      },
+    })
   }
 
   export async function modelTools(input: Pick<StreamInput, "tools" | "agent" | "model" | "user">) {

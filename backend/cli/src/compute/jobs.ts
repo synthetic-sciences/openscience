@@ -3754,7 +3754,7 @@ export namespace ComputeJobs {
         network: parsed.capability_execution ? ("deny" as const) : undefined,
         warning: parsed.capability_execution
           ? "This scientific capability runs inside an enforced, network-denied session sandbox with its locked runtime mounted read-only."
-          : "This detached job runs on this computer inside the active session sandbox.",
+          : "This job runs on this computer inside the active session sandbox. It stops when OpenScience closes.",
       }
       const digest = new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex")
       return LocalPlan.parse({ digest, ...value })

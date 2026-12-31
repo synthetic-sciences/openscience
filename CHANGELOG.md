@@ -10,6 +10,14 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - On Windows 11 (version 24H2 or later, with current updates), the agent's commands, notebooks, searches, local compute jobs and local connectors now run in a sandbox, as on macOS and Linux. They reach only the project and the folders you allow, and have no network until you approve it. The options `--sandbox-*` and `--deny` of `openscience run` and **Only listed hosts** work there too. Commands need a Git Bash that works in the sandbox, and Git for Windows before 2.98 does not: run `openscience sandbox setup` once, or choose **Set up** in **Customize → Sandbox**. SECURITY.md lists the known limits.
 
+- A message you send while the agent works no longer stays without an answer when the turn ends at that moment, when the turn fails, or when OpenScience stops unexpectedly and starts again.
+- You can now send a message while a direct shell command runs. It is answered when the command ends, and the composer shows Stop in the meantime.
+- After a crash during a direct shell command, OpenScience no longer makes a model call that nobody asked for.
+- "Pause and restart" for an update no longer leaves a message without an answer when the message waited during the final check.
+- When a check that your request asked for needs your approval after the answer is finished, the conversation now shows the card to allow or deny it.
+- When you deny such a check, OpenScience no longer asks for it again in the same turn.
+- The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
+- Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
 
@@ -25,6 +33,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Experimental, off by default: a main agent and its workers can send messages to each other while they work. Each direction (main agent to subagents, subagents to main agent, between subagents) has its own switch in **Settings → Subagents** and its own field in `experimental.agent_messages`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.
 
+- Local tools wait for the model provider to finish its reply safely before starting. If the reply stalls or you press Stop before that point, pending calls are marked as unstarted. Stop still cancels a running tool.
+- A tool call no longer runs when the provider ends its reply without a known finish reason, because a lost connection looks the same. The turn stops with an explanation. A tool call in a reply that was cut off at the output limit, or that the provider ended with an error, does not run either. For a custom provider that never sends a finish reason, set `requireStreamCompletion` to `false` in its options.
 - On Windows, connecting or disconnecting an account no longer fails now and then with "Credential invalidation did not complete". OpenScience now waits when Windows is still deleting a lock file.
 
 - The sidebar now keeps the actions menu open and preserves unsaved session names when session details finish loading.

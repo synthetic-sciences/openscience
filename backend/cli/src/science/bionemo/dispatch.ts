@@ -3,6 +3,7 @@ import path from "node:path"
 import { Global } from "@/global"
 import { JsonStore } from "@/util/jsonstore"
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { BioNemoCapabilityID, type BioNemoCapabilityID as ID } from "./schema"
 
 export const BioNemoHostedArtifact = z
@@ -129,7 +130,7 @@ const BioNemoDispatchRecord = z
     provider_request_id: ProviderRequestID.optional(),
     retry_reason: z.enum(["authentication", "rate_limit"]).optional(),
     retry_after_ms: z.number().int().min(0).max(2_000).optional(),
-    retry_not_before: z.string().datetime().optional(),
+    retry_not_before: datetime().optional(),
     error: z.string().optional(),
     result: BioNemoHostedResult.optional(),
   })

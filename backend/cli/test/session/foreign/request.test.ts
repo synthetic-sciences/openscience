@@ -89,7 +89,7 @@ async function capture(providerID: string, modelID: string, config: (url: string
         await Session.flushPendingParts(session.id)
         const history = await Session.messages({ sessionID: session.id })
         const messages: ModelMessage[] = ProviderTransform.message(
-          [...MessageV2.toModelMessages(history, model), { role: "user", content: "What should I change?" }],
+          [...(await MessageV2.toModelMessages(history, model)), { role: "user", content: "What should I change?" }],
           model,
           {},
         )
