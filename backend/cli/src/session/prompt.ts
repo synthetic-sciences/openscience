@@ -1065,11 +1065,11 @@ export namespace SessionPrompt {
   /** The newest open answer, and those that earlier crashes left open for the same question. */
   function cutOffAnswers(messages: MessageV2.WithParts[]) {
     const last = unfinished(messages)
-    return messages.flatMap(({ info }) =>
-      last && info.role === "assistant" && info.parentID === last.parentID && !info.time.completed && !info.error
-        ? [info]
-        : [],
-    )
+    return messages.flatMap(({ info }) => {
+      // A cut-off summary is no answer: the compaction runs again by itself.
+      if (info.role !== "assistant" || info.summary || info.parentID !== last?.parentID) return []
+      return info.time.completed || info.error ? [] : [info]
+    })
   }
 
   async function closeCutOff(answer: MessageV2.Assistant) {
