@@ -9149,6 +9149,7 @@
                                 "enum": [
                                   "seatbelt",
                                   "bubblewrap",
+                                  "mxc",
                                   "none"
                                 ]
                               },
@@ -9257,6 +9258,7 @@
                             "enum": [
                               "seatbelt",
                               "bubblewrap",
+                              "mxc",
                               "none"
                             ]
                           },
@@ -11800,6 +11802,7 @@
                               "enum": [
                                 "seatbelt",
                                 "bubblewrap",
+                                "mxc",
                                 "none"
                               ]
                             },
@@ -11908,6 +11911,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -15633,6 +15637,7 @@
                               "enum": [
                                 "seatbelt",
                                 "bubblewrap",
+                                "mxc",
                                 "none"
                               ]
                             },
@@ -15741,6 +15746,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -18316,6 +18322,7 @@
                               "enum": [
                                 "seatbelt",
                                 "bubblewrap",
+                                "mxc",
                                 "none"
                               ]
                             },
@@ -18424,6 +18431,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -20999,6 +21007,7 @@
                               "enum": [
                                 "seatbelt",
                                 "bubblewrap",
+                                "mxc",
                                 "none"
                               ]
                             },
@@ -21107,6 +21116,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -29032,6 +29042,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -29206,6 +29217,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -29483,6 +29495,7 @@
                           "enum": [
                             "seatbelt",
                             "bubblewrap",
+                            "mxc",
                             "none"
                           ]
                         },
@@ -50168,6 +50181,7 @@
                                         "enum": [
                                           "seatbelt",
                                           "bubblewrap",
+                                          "mxc",
                                           "none"
                                         ]
                                       },
@@ -50389,6 +50403,7 @@
                                         "enum": [
                                           "seatbelt",
                                           "bubblewrap",
+                                          "mxc",
                                           "none"
                                         ]
                                       },
@@ -50762,6 +50777,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -50983,6 +50999,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -51369,6 +51386,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -51590,6 +51608,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -51976,6 +51995,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -52197,6 +52217,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -52747,6 +52768,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -52968,6 +52990,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -53326,6 +53349,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -53547,6 +53571,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -53939,6 +53964,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -54160,6 +54186,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -54553,6 +54580,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -54774,6 +54802,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -55380,6 +55409,7 @@
                                         "enum": [
                                           "seatbelt",
                                           "bubblewrap",
+                                          "mxc",
                                           "none"
                                         ]
                                       },
@@ -55601,6 +55631,7 @@
                                         "enum": [
                                           "seatbelt",
                                           "bubblewrap",
+                                          "mxc",
                                           "none"
                                         ]
                                       },
@@ -55974,6 +56005,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -56195,6 +56227,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -56581,6 +56614,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -56802,6 +56836,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -57188,6 +57223,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -57409,6 +57445,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -57970,6 +58007,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -58191,6 +58229,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -58549,6 +58588,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -58770,6 +58810,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -59168,6 +59209,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -59389,6 +59431,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -59788,6 +59831,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -60009,6 +60053,7 @@
                                   "enum": [
                                     "seatbelt",
                                     "bubblewrap",
+                                    "mxc",
                                     "none"
                                   ]
                                 },
@@ -65600,6 +65645,7 @@
                         "enum": [
                           "seatbelt",
                           "bubblewrap",
+                          "mxc",
                           "none"
                         ]
                       },
@@ -69276,6 +69322,7 @@
                     "enum": [
                       "seatbelt",
                       "bubblewrap",
+                      "mxc",
                       "none"
                     ]
                   },
