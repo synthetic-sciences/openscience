@@ -1,4 +1,4 @@
-import { existsSync, readlinkSync, realpathSync } from "node:fs"
+import { existsSync, readdirSync, readlinkSync, realpathSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
@@ -30,13 +30,22 @@ export namespace HostPrograms {
     }
   }
   const real = (value: string) => attempt(() => realpathSync.native(value)) ?? path.resolve(value)
+  /** Whether commands can write at `value`, by its name or by where it really is. */
+  const open = (value: string) =>
+    [...new Set([value, real(value)])].some((at) => [...state.roots].some((root) => Filesystem.contains(root, at)))
+  /** The answers of `open` during one check of PATH, whose folders share the folders above them. */
+  let known: Map<string, boolean> | undefined
 
   /** Whether a command can change where `value` leads: it, a folder above it or
    * any link on the way is in a folder that commands can write in. The real
    * spelling counts as well: on macOS, `/Users/Me` and `/users/me` are one folder. */
   export function writable(value: string) {
     if (!path.isAbsolute(value)) return true
-    const within = (at: string) => [...state.roots].some((root) => Filesystem.contains(root, at))
+    const within = (at: string) => {
+      const found = known?.get(at) ?? open(at)
+      known?.set(at, found)
+      return found
+    }
     // Without the root: on Windows that is a part such as `C:`.
     const split = (at: string) =>
       at
@@ -44,7 +53,7 @@ export namespace HostPrograms {
         .split(windows ? /[\\/]/ : path.sep)
         .filter((part) => part && part !== ".")
     const step = (at: string, rest: string[], links: number): boolean => {
-      if (within(at) || within(real(at)) || links > 40) return true
+      if (within(at) || links > 40) return true
       const [next, ...after] = rest
       if (next === undefined) return false
       if (next === "..") return step(path.dirname(at), after, links)
@@ -71,9 +80,14 @@ export namespace HostPrograms {
   /** A safe folder can hold a link into the project, also one that leads to
    * nothing yet. A start by name would follow it, so the folder goes as well. */
   function leading(directory: string) {
+    // Windows is slow to answer for a file that does not exist, so ask once what is there.
+    const listed = windows ? attempt(() => readdirSync(directory)) : undefined
+    const present = listed && new Set(listed.map((name) => name.toLowerCase()))
     return NAMES.some((name) => {
       // Not path.join: it removes `..` as text, and the system follows links first.
-      const entries = EXTENSIONS.map((extension) => directory + path.sep + name + extension)
+      const entries = EXTENSIONS.filter((extension) => !present || present.has(name + extension)).map(
+        (extension) => directory + path.sep + name + extension,
+      )
       return entries.some((entry) => attempt(() => readlinkSync(entry)) !== undefined && writable(entry))
     })
   }
@@ -93,10 +107,15 @@ export namespace HostPrograms {
     if (!added.length && current === state.clean) return
     added.forEach((folder) => state.roots.add(folder))
     if (current !== state.clean) state.original = current
-    state.clean = state.original
-      .split(path.delimiter)
-      .filter((directory) => !writable(directory) && !leading(directory))
-      .join(path.delimiter)
+    known = new Map()
+    try {
+      state.clean = state.original
+        .split(path.delimiter)
+        .filter((directory) => !writable(directory) && !leading(directory))
+        .join(path.delimiter)
+    } finally {
+      known = undefined
+    }
     process.env.PATH = state.clean
   }
 
