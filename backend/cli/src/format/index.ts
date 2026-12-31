@@ -1,4 +1,5 @@
 import { BunProc } from "../bun"
+import { direct } from "../bun/direct"
 import { Bus } from "../bus"
 import { File } from "../file"
 import { Log } from "../util/log"
@@ -100,7 +101,7 @@ export namespace Format {
 
   async function run(item: Formatter.Info, file: string): Promise<number> {
     const [program = "", ...rest] = substituteFile(item.command, file)
-    const args = program === BunProc.which() ? await BunProc.direct(rest, Instance.directory, Instance.worktree) : rest
+    const args = program === BunProc.which() ? await direct(rest, Instance.directory) : rest
     const launched = await AuthoritySignal.exclusive(async () => {
       // Global binaries can still execute project-owned config, plugins, or
       // hooks merely by starting in the project root. Binary location is not a
