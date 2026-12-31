@@ -360,6 +360,21 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
     }
   }, 240_000)
 
+  test("Git Bash marks that a command began, and the command does not notice", async () => {
+    const dir = await folder()
+    const planned = Sandbox.plan({
+      command: 'test -f "$TMPDIR/openscience-begun" && echo "begun [$BASH_ENV]"; bash -c "echo inner"',
+      shell: Shell.gitBash()[0]!,
+      cwd: dir,
+      workspace: [dir],
+      options: { enabled: true, network: "deny" },
+    })
+    const child = Bun.spawn([planned.file, ...planned.args!], { cwd: dir, stdout: "pipe", stderr: "pipe" })
+    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+    Sandbox.cleanup(planned)
+    expect({ out, err }).toEqual({ out: "begun []\ninner\n", err: "" })
+  }, 60_000)
+
   test("of many starts, each one is right or says why it is not", async () => {
     const dir = await folder()
     const seen = { right: 0, reported: 0 }

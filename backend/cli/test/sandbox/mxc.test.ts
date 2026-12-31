@@ -239,10 +239,11 @@ describe("a bash that did not start", () => {
   const message = "\nThe target executable exited with STATUS_DLL_INIT_FAILED (0xC0000142). More text.\n"
 
   /** Start a program that writes `errors[n]` and ends with `codes[n]` the nth time. */
-  async function run(errors: string[], codes: number[]) {
+  async function run(errors: string[], codes: number[], begins?: boolean) {
     await using tmp = await tmpdir()
     const count = path.join(tmp.path, "count")
     const program = path.join(tmp.path, "program.ts")
+    const begun = path.join(tmp.path, "begun")
     await fs.writeFile(count, "")
     await fs.writeFile(
       program,
@@ -251,13 +252,20 @@ describe("a bash that did not start", () => {
        fs.appendFileSync(${JSON.stringify(count)}, "x")
        fs.writeSync(1, "out" + n)
        fs.writeSync(2, ${JSON.stringify(errors)}[n])
-       process.exit(${JSON.stringify(codes)}[n])`,
+       if (${begins === true}) fs.writeFileSync(${JSON.stringify(begun)}, "")
+       const code = ${JSON.stringify(codes)}[n]
+       if (code > 255) {
+         // process.exit keeps the last part of a code only.
+         const { dlopen, FFIType } = await import("bun:ffi")
+         dlopen("kernel32.dll", { ExitProcess: { args: [FFIType.u32], returns: FFIType.void } }).symbols.ExitProcess(code)
+       }
+       process.exit(code)`,
     )
     const launcher = path.join(tmp.path, "launcher.ts")
     await fs.writeFile(
       launcher,
       `import { Mxc } from ${JSON.stringify(path.resolve(import.meta.dir, "../../src/sandbox/mxc.ts"))}
-       process.exit(await Mxc.start([process.execPath, ${JSON.stringify(program)}]))`,
+       process.exit(await Mxc.start([process.execPath, ${JSON.stringify(program)}], ${begins === undefined ? "undefined" : JSON.stringify(begun)}))`,
     )
     const proc = Bun.spawn([process.execPath, launcher], { stdout: "pipe", stderr: "pipe" })
     const [code, stdout, stderr] = await Promise.all([
@@ -279,6 +287,23 @@ describe("a bash that did not start", () => {
 
   test("reports the message when the second start fails too", async () => {
     expect(await run([message, message], [66, 66])).toMatchObject({ code: 66, stderr: message, starts: 2 })
+  })
+
+  test.skipIf(process.platform !== "win32")("starts once more after a crash, but only when nothing ran", async () => {
+    const crash = 0xc0000005
+    expect(await run(["", ""], [crash, 3], false)).toEqual({ code: 3, stdout: "out0out1", stderr: "", starts: 2 })
+    for (const begins of [true, undefined])
+      expect(await run([""], [crash], begins)).toMatchObject({
+        code: 5,
+        stderr: expect.stringContaining("The program crashed with the Windows error 0xC0000005"),
+        starts: 1,
+      })
+    expect(await run(["", ""], [crash, crash], false)).toMatchObject({
+      stderr: expect.stringContaining("0xC0000005"),
+      starts: 2,
+    })
+    // An ordinary exit code 5 is an answer.
+    expect(await run([""], [5], false)).toMatchObject({ code: 5, stderr: "", starts: 1 })
   })
 
   test("a command that ran is never repeated", async () => {

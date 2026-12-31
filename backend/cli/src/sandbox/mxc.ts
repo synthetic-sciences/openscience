@@ -328,10 +328,7 @@ export namespace Mxc {
   /** What `wxc-exec` writes, with exit code 66, when Windows could not load the program. */
   const NOT_STARTED = "The target executable exited with STATUS_DLL_INIT_FAILED"
 
-  /**
-   * What to tell when Windows ended the program because of a fault. Only the last
-   * part of such an exit code gets out of the launcher: 0xC0000005 becomes 5.
-   */
+  /** What to tell when Windows ended the program because of a fault. */
   export function crashed(code: number): string | undefined {
     const status = code >>> 0
     // Ctrl+C ends a program with 0xC000013A.
@@ -339,13 +336,50 @@ export namespace Mxc {
     return `The program crashed with the Windows error 0x${status.toString(16).toUpperCase()}. A part of the command may have run.\n`
   }
 
+  /** Read exit codes as Windows has them. Bun keeps only their last part, so
+   * that the crash 0xC0000005 looks like an ordinary 5. */
+  async function exitCodes() {
+    if (process.platform !== "win32") return
+    const { dlopen, FFIType } = await import("bun:ffi")
+    const library = dlopen("kernel32.dll", {
+      OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.u64 },
+      GetExitCodeProcess: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+      CloseHandle: { args: [FFIType.u64], returns: FFIType.i32 },
+    }).symbols
+    const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    return (pid: number) => {
+      const handle = library.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+      return () => {
+        const code = Buffer.alloc(4)
+        const known = handle && library.GetExitCodeProcess(handle, code)
+        if (handle) library.CloseHandle(handle)
+        return known ? code.readUInt32LE() : undefined
+      }
+    }
+  }
+
+  /**
+   * Let a bash create `file` just before it runs its command. Undefined when that
+   * is not possible: the user has a BASH_ENV, or bash would change the path.
+   */
+  export function mark(file: string, base: NodeJS.ProcessEnv): Record<string, string> | undefined {
+    if (base.BASH_ENV !== undefined || /[$`'"]/.test(file)) return
+    const script = `${file}.sh`
+    const slashed = (value: string) => value.replaceAll("\\", "/")
+    fs.writeFileSync(script, `unset BASH_ENV\n: > '${slashed(file)}'\n`, { flag: "wx", mode: 0o600 })
+    return { BASH_ENV: slashed(script) }
+  }
+
   /**
    * Run `wxc-exec` for a bash, and run it once more when the bash did not start.
-   * About 1 of 400 starts of the bash in Git 2.98.0-rc1 ends that way. Nothing
-   * of the command ran then: the message of `wxc-exec` is all there is.
+   * About 1 of 400 starts of the bash in Git 2.98.0-rc1 ends with a message of
+   * `wxc-exec`. On ARM, about 1 of 100 crashes without a word (microsoft/mxc#1991).
+   * Then only a missing `begun` proves that nothing of the command ran.
    */
-  export async function start(command: string[], tries = 2): Promise<number> {
+  export async function start(command: string[], begun?: string, tries = 2): Promise<number> {
+    const codes = await exitCodes()
     const child = spawn(command[0]!, command.slice(1), { stdio: ["inherit", "inherit", "pipe"], windowsHide: true })
+    const status = child.pid === undefined ? undefined : codes?.(child.pid)
     // Written at once, so nothing is lost when the launcher exits.
     const write = (chunk: Buffer) => {
       try {
@@ -367,10 +401,11 @@ export namespace Mxc {
       child.once("error", reject)
       child.once("close", (value) => resolve(value ?? 1))
     })
-    if (code === 66 && tries > 1 && state.held?.toString().trimStart().startsWith(NOT_STARTED))
-      return start(command, tries - 1)
+    const crash = crashed(status?.() ?? code)
+    const refused = code === 66 && state.held?.toString().trimStart().startsWith(NOT_STARTED)
+    if (tries > 1 && (refused || (crash && begun !== undefined && !fs.existsSync(begun))))
+      return start(command, begun, tries - 1)
     if (state.held) write(state.held)
-    const crash = crashed(code)
     if (crash) write(Buffer.from(crash))
     return code
   }
@@ -379,6 +414,11 @@ export namespace Mxc {
    * return its exit code. It never starts the program in another way. */
   export async function run(file: string): Promise<number> {
     const launch = JSON.parse(fs.readFileSync(file, "utf8")) as Launch
+    // A terminal must stay the terminal of the program, so its errors cannot be read here.
+    const bash = win.basename(launch.argv[0] ?? "").toLowerCase() === "bash.exe" && !process.stderr.isTTY
+    const begun = path.join(path.dirname(file), "openscience-begun")
+    const marked = bash ? mark(begun, { ...process.env, ...launch.environment }) : undefined
+    Object.assign(launch.environment, marked)
     const target = path.join(path.dirname(file), "openscience-request.json")
     fs.writeFileSync(target, JSON.stringify(request(launch, process.cwd(), process.env)), { flag: "wx", mode: 0o600 })
     const held = await hold(pinned(launch.policy))
@@ -386,9 +426,7 @@ export namespace Mxc {
       // In a terminal, Ctrl+C is for the program. The launcher stays until it ends.
       process.on("SIGINT", () => {})
       const command = [launch.program, "--config", target]
-      // A terminal must stay the terminal of the program, so its errors cannot be read here.
-      if (win.basename(launch.argv[0] ?? "").toLowerCase() === "bash.exe" && !process.stderr.isTTY)
-        return await start(command)
+      if (bash) return await start(command, marked && begun)
       const child = spawn(command[0]!, command.slice(1), { stdio: "inherit", windowsHide: true })
       return await new Promise<number>((resolve, reject) => {
         child.once("error", reject)
