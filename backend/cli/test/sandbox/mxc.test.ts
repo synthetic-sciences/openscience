@@ -5,6 +5,7 @@ import path from "node:path"
 import { GitGuard } from "../../src/sandbox/git-guard"
 import { Mxc } from "../../src/sandbox/mxc"
 import { Sandbox } from "../../src/sandbox/sandbox"
+import { tmpdir } from "../fixture/fixture"
 
 const policy = (input: Partial<Mxc.Policy> = {}): Mxc.Policy => ({
   hidden: [],
@@ -196,4 +197,23 @@ test("the agent learns why git could not write its settings", () => {
   const output = "error: could not lock config file .git/config: Permission denied"
   expect(GitGuard.refused(output, "", "win32")).toBe(true)
   expect(GitGuard.refused(output, "", "linux")).toBe(false)
+})
+
+test.skipIf(process.platform === "win32")("a check that crashes without a word gets another try", async () => {
+  await using tmp = await tmpdir()
+  const count = path.join(tmp.path, "count")
+  const program = async (body: string) => {
+    const file = path.join(tmp.path, "wxc-exec")
+    await fs.rm(count, { force: true })
+    await fs.writeFile(file, `#!/bin/sh\necho x >> "${count}"\n${body}\n`, { mode: 0o755 })
+    return file
+  }
+  const tries = async () => (await fs.readFile(count, "utf8")).trim().split("\n").length
+  expect(Mxc.problem(await program(`[ $(wc -l < "${count}") = 2 ] || exit 5`), ["C:\\a.exe"])).toBeUndefined()
+  expect(await tries()).toBe(2)
+  expect(Mxc.problem(await program("exit 5"), ["C:\\a.exe"])).toBe("exit code 5")
+  expect(await tries()).toBe(3)
+  // An answer is final.
+  expect(Mxc.problem(await program("echo refused; exit 5"), ["C:\\a.exe"])).toBe("exit code 5 refused")
+  expect(await tries()).toBe(1)
 })

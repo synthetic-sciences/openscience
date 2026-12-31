@@ -219,7 +219,7 @@ export namespace Mxc {
   }
 
   /** Why a command that changes nothing fails in the sandbox. Undefined when it works. */
-  export function problem(program: string, argv: string[], readable: string[] = [], again = true): string | undefined {
+  export function problem(program: string, argv: string[], readable: string[] = [], tries = 3): string | undefined {
     const temporary = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "openscience-mxc-"))
     try {
       const launch: Launch = {
@@ -245,10 +245,12 @@ export namespace Mxc {
         windowsHide: true,
       })
       if (result.status === 0) return
-      // The first start of new programs can be slow.
-      if (result.status === null && again) return problem(program, argv, readable, false)
+      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim()
+      // The first start of new programs can be slow, and about 1 of 100 starts
+      // of the bash in Git 2.98.0-rc1 crashes without a word.
+      if ((result.status === null || !output) && tries > 1) return problem(program, argv, readable, tries - 1)
       const reason = result.status === null ? (result.error?.message ?? "it was stopped") : `exit code ${result.status}`
-      return `${reason} ${result.stdout}${result.stderr}`.trim().slice(0, 1000)
+      return `${reason} ${output}`.trim().slice(0, 1000)
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
     } finally {
