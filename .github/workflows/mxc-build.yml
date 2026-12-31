@@ -86,3 +86,9 @@ jobs:
         env:
           OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
         run: bun test --timeout 15000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell test/process/host-programs.test.ts test/process/source-runtime-args.test.ts
+      - if: always() # throwaway
+        shell: bash
+        working-directory: backend/cli
+        env:
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
+        run: bun script/mxc-diagnose.ts
