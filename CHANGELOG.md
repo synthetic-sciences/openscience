@@ -17,6 +17,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - "Pause and restart" for an update no longer leaves a message without an answer when the message waited during the final check.
 - When a check that your request asked for needs your approval after the answer is finished, the conversation now shows the card to allow or deny it.
 - When you deny such a check, OpenScience no longer asks for it again in the same turn.
+- An approval card, a question or the Stop button no longer goes away when it appears while the page loads or reconnects. A finished chat no longer looks busy after that.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
