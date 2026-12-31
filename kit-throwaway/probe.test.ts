@@ -2,6 +2,7 @@ import { test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { BunProc } from "../../src/bun"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { OpenScience } from "../../src/openscience"
 
@@ -42,35 +43,26 @@ test("probe", async () => {
     clearTimeout(timer)
     if (sandboxed) Sandbox.cleanup(wrapped)
   }
-  for (const [name, install] of [
-    ["npm", ["npm.cmd", "install", "prettier@3"]],
-    ["bun", [process.execPath, "add", "prettier@3"]],
-    ["fake", undefined],
-  ] as const) {
-    const dir = path.join(root, `my ${name}`)
-    await fs.mkdir(path.join(dir, "node_modules", ".bin"), { recursive: true })
-    await Bun.write(path.join(dir, "package.json"), JSON.stringify({ devDependencies: { prettier: "3" } }))
-    if (install) await Bun.spawn([...install], { cwd: dir, stdout: "ignore", stderr: "inherit" }).exited
-    else await Bun.write(path.join(dir, "node_modules", ".bin", "prettier.cmd"), "@echo x> formatted.txt\r\n")
-    console.log(name, (await fs.readdir(path.join(dir, "node_modules", ".bin"))).join(" "))
+  const dir2 = path.join(root, "my tools")
+  await fs.mkdir(dir2)
+  await Bun.write(path.join(dir2, "package.json"), "{}")
+  await Bun.spawn(
+    ["npm.cmd", "install", "prettier@3", "@biomejs/biome@2", "oxfmt", "typescript-language-server", "typescript"],
+    { cwd: dir2, stdout: "ignore", stderr: "inherit" },
+  ).exited
+  const file = path.join(dir2, "a.js")
+  for (const args of [
+    ["prettier", "--write", file],
+    ["@biomejs/biome", "check", "--write", file],
+    ["oxfmt", file],
+    ["typescript-language-server", "--version"],
+  ])
     for (const sandboxed of [false, true]) {
-      await Bun.write(path.join(dir, "a.js"), "const   a=1")
-      await show(
-        `bun x, ${name}`,
-        dir,
-        process.execPath,
-        ["x", "prettier", "--write", path.join(dir, "a.js")],
-        { BUN_BE_BUN: "1" },
-        sandboxed,
-      )
-      console.log(
-        "   ",
-        JSON.stringify(await Bun.file(path.join(dir, "a.js")).text()),
-        await Bun.file(path.join(dir, "formatted.txt")).exists(),
-      )
-      await fs.rm(path.join(dir, "formatted.txt"), { force: true })
+      await Bun.write(file, "const   a=1")
+      const direct = await BunProc.direct(["x", ...args], dir2, dir2)
+      await show(args[0], dir2, process.execPath, direct, { BUN_BE_BUN: "1" }, sandboxed)
+      console.log("   ", JSON.stringify(await Bun.file(file).text()))
     }
-  }
   const dir = path.join(root, "my r")
   await fs.mkdir(dir)
   await Bun.write(

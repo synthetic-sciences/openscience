@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { BunProc } from "../../src/bun"
 import { Bus } from "../../src/bus"
 import { File } from "../../src/file"
 import { Format } from "../../src/format"
@@ -51,3 +52,18 @@ test.skipIf(!sandboxed)(
   },
   30_000,
 )
+
+test("on Windows, the program of a package in the project starts without bun x", async () => {
+  await using tmp = await tmpdir()
+  const folder = path.join(tmp.path, "packages", "a")
+  const modules = path.join(tmp.path, "node_modules")
+  await Bun.write(path.join(modules, "plain", "package.json"), JSON.stringify({ bin: "./cli.js" }))
+  await Bun.write(path.join(modules, "@scope", "tool", "package.json"), JSON.stringify({ bin: { tool: "bin/tool" } }))
+  await fs.mkdir(folder, { recursive: true })
+  const direct = (args: string[], platform: NodeJS.Platform = "win32") =>
+    BunProc.direct(args, folder, tmp.path, platform)
+  expect(await direct(["x", "plain", "--write", "f"])).toEqual([path.join(modules, "plain", "cli.js"), "--write", "f"])
+  expect(await direct(["x", "@scope/tool"])).toEqual([path.join(modules, "@scope", "tool", "bin", "tool")])
+  expect(await direct(["x", "missing"])).toEqual(["x", "missing"])
+  expect(await direct(["x", "plain"], "linux")).toEqual(["x", "plain"])
+})

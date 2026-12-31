@@ -488,6 +488,7 @@ class RKernel implements Kernel {
       let buffer = ""
       const onData = (d: Buffer) => {
         buffer += d.toString()
+        if (process.platform === "win32") buffer = buffer.replaceAll("\r\n", "\n")
         const s = buffer.indexOf(START)
         const e = buffer.indexOf(END)
         if (s !== -1 && e !== -1 && e > s) {

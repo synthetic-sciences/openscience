@@ -1,3 +1,4 @@
+import { BunProc } from "../bun"
 import { Bus } from "../bus"
 import { File } from "../file"
 import { Log } from "../util/log"
@@ -98,7 +99,8 @@ export namespace Format {
   }
 
   async function run(item: Formatter.Info, file: string): Promise<number> {
-    const command = substituteFile(item.command, file)
+    const [program = "", ...rest] = substituteFile(item.command, file)
+    const args = program === BunProc.which() ? await BunProc.direct(rest, Instance.directory, Instance.worktree) : rest
     const launched = await AuthoritySignal.exclusive(async () => {
       // Global binaries can still execute project-owned config, plugins, or
       // hooks merely by starting in the project root. Binary location is not a
@@ -106,8 +108,8 @@ export namespace Format {
       await ProjectTrust.require(Instance.project, "project_formatter")
       const options = await Config.trustedSandbox()
       const sandbox = Sandbox.wrapArgv({
-        file: command[0]!,
-        args: command.slice(1),
+        file: program,
+        args,
         workspace: [Instance.directory, Instance.worktree],
         readable: [Instance.directory, Instance.worktree],
         unreadable: OpenScience.kernelSensitivePaths(),
@@ -143,7 +145,7 @@ export namespace Format {
           sessionID: "formatter",
           messageID: "formatter",
           description: `Format ${path.basename(file)}`,
-          command: command.join(" "),
+          command: [program, ...args].join(" "),
         },
         child,
         stop,

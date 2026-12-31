@@ -11,7 +11,32 @@ concurrency:
   group: sandbox-kit
   cancel-in-progress: true
 jobs:
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: kit
+          path: old
+          run-id: 52917764846
+          github-token: ${{ github.token }}
+      - run: |
+          bun run --cwd backend/cli script/build.ts --target windows-x64
+          mkdir kit && cp old/diagnose.js kit-throwaway/sandbox-test.ts backend/cli/dist/@synsci/openscience-windows-x64/bin/* kit/
+        env:
+          OPENSCIENCE_VERSION: 2.0.158-kit.2
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}/old/wxc-exec.exe
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kit
+          path: kit
   kit:
+    needs: program
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -22,8 +47,6 @@ jobs:
         with:
           name: kit
           path: os-testing/sandbox-test
-          run-id: 52917764846
-          github-token: ${{ github.token }}
       - name: Get Bun for x64
         shell: bash
         run: |
@@ -48,6 +71,6 @@ jobs:
           Copy-Item kit-throwaway\sandbox-test.ts os-testing\sandbox-test -Force
           Move-Item os-testing\sandbox-test $d; New-Item -ItemType Directory "$d\mxc-test" | Out-Null
           Set-Location "$d\sandbox-test"
-          $env:ONLY = '1247'
+          $env:ONLY = '47'
           bun sandbox-test.ts
           Get-ChildItem results\*.log | ForEach-Object { "==== $($_.Name)"; (Get-Content $_ -Raw) -replace '(?m)^(.{1500}).*$','$1' }

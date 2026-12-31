@@ -288,7 +288,8 @@ export namespace LSPServer {
       log.info("typescript server", { tsserver })
       if (!tsserver) return
       const project = await projectBinary(tsserver)
-      const proc = await spawn(BunProc.which(), ["x", "typescript-language-server", "--stdio"], {
+      const args = await BunProc.direct(["x", "typescript-language-server", "--stdio"], root, Instance.worktree)
+      const proc = await spawn(BunProc.which(), args, {
         cwd: root,
         env: {
           ...OpenScience.kernelEnv(process.env),
@@ -538,7 +539,7 @@ export namespace LSPServer {
         if (!resolved) return
         project = await projectBinary(resolved)
         bin = BunProc.which()
-        args = ["x", "biome", "lsp-proxy", "--stdio"]
+        args = await BunProc.direct(["x", "biome", "lsp-proxy", "--stdio"], root, Instance.worktree)
       }
 
       const proc = await spawn(bin, args, {
