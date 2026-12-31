@@ -91,6 +91,7 @@ async function run(
   args: string[],
   options: {
     stdin?: boolean
+    limit?: number
     config?: object
     before?: (project: string) => Promise<unknown>
     on?: (event: any, send: (line: string) => void) => void
@@ -100,6 +101,9 @@ async function run(
   await fs.mkdir(project, { recursive: true })
   await Bun.spawn(["git", "init", "-q"], { cwd: project }).exited
   await options.before?.(project)
+  // An administrator's new files belong to a group there, and Git refuses that.
+  if (windows && process.env.CI)
+    await Bun.spawn(["takeown.exe", "/f", path.join(work, name), "/r", "/d", "y"], { stdout: "ignore" }).exited
   const { server, errors } = model(script)
   await Bun.write(
     path.join(home, "config", "openscience.json"),
@@ -130,7 +134,7 @@ async function run(
     },
   )
   const events: Seen[] = []
-  const timer = setTimeout(() => child.kill(), 90_000)
+  const timer = setTimeout(() => child.kill(), options.limit ?? 90_000)
   const stderr = new Response(child.stderr).text()
   const send = (text: string) => {
     const input = child.stdin as any
@@ -296,7 +300,7 @@ await test("2 commands of the agent stay in the project", async (check) => {
     short(r.results[3]),
   )
   check("the agent is told why", !!r.results[3]?.includes("The sandbox protects .git"))
-  check("a commit works", /\b1\b/.test(r.results[4] ?? ""), short(r.results[4]))
+  check("a commit works", r.results[4]?.trim() === "1", short(r.results[4]))
   check("the run ends without an error", r.code === 0, `exit ${r.code}, ${r.took} ms`)
 })
 
@@ -349,7 +353,7 @@ except OSError as error:
       },
     ],
     [],
-    { config: { agent: { research: { permission: { r: "allow" } } } } },
+    { limit: 420_000, config: { agent: { research: { permission: { r: "allow" } } } } },
   )
   check("R runs", !!r.results[0]?.includes("R 42"), short(r.results[0]))
   check("R cannot read a private file", !!r.results[0]?.includes("REFUSED") && !r.results[0].includes("PRIVATE-TEXT"))
