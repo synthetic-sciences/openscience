@@ -21,13 +21,13 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: kit
+          name: wxc-exec
           path: old
           run-id: 52917764846
           github-token: ${{ github.token }}
       - run: |
           bun run --cwd backend/cli script/build.ts --target windows-x64
-          mkdir kit && cp old/diagnose.js kit-throwaway/sandbox-test.ts backend/cli/dist/@synsci/openscience-windows-x64/bin/* kit/
+          mkdir kit && cp kit-throwaway/sandbox-test.ts backend/cli/dist/@synsci/openscience-windows-x64/bin/* kit/
         env:
           OPENSCIENCE_VERSION: 2.0.158-kit.2
           OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}/old/wxc-exec.exe
