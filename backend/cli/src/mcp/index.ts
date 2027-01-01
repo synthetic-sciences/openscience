@@ -48,10 +48,22 @@ export namespace MCP {
   const DEFAULT_TIMEOUT = 30_000
   const CLI_ENTRY = fileURLToPath(new URL("../index.ts", import.meta.url))
 
-  async function waitForOwnedGroup(marker: string, pid: number): Promise<void> {
-    for (let attempt = 0; attempt < 200; attempt++) {
+  function running(pid: number): boolean {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  }
+
+  // On Windows, the launcher alone can take some seconds to start.
+  async function waitForOwnedGroup(marker: string, pid: number, timeout: number): Promise<void> {
+    const end = Date.now() + timeout
+    while (Date.now() < end) {
+      const alive = running(pid)
       const owner = await fsp.readFile(marker, "utf8").catch(() => undefined)
       if (owner?.trim() === String(pid)) return
+      if (!alive) break
       await Bun.sleep(10)
     }
     throw new Error(`Local MCP process ${pid} did not establish an owned process group`)
@@ -994,7 +1006,7 @@ export namespace MCP {
                   await withTimeout(transport.start(), connectTimeout)
                   const pid = transport.pid
                   if (!pid) throw new Error("Local MCP transport started without a process id")
-                  await withTimeout(waitForOwnedGroup(ready, pid), connectTimeout)
+                  await waitForOwnedGroup(ready, pid, connectTimeout)
                   const id = `mcp-${crypto.randomUUID()}`
                   // localEnv layers the server's own config over `base`; it
                   // cannot add a synced value `base` lacked, so the snapshot's
@@ -1018,10 +1030,12 @@ export namespace MCP {
                 } catch (error) {
                   Sandbox.cleanup(sandbox)
                   await transport.close().catch(() => undefined)
+                  // After a good start, the Windows launcher removes this file when it
+                  // has read it. Removed here too early, the launcher waits for nothing.
+                  await fsp.rm(`${ready}.release`, { force: true }).catch(() => undefined)
                   throw error
                 } finally {
                   await fsp.rm(ready, { force: true }).catch(() => undefined)
-                  await fsp.rm(`${ready}.release`, { force: true }).catch(() => undefined)
                   if (launcher.release && launcher.release !== `${ready}.release`) {
                     await fsp.rm(launcher.release, { force: true }).catch(() => undefined)
                   }

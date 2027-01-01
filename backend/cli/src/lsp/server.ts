@@ -4,6 +4,7 @@ import os from "os"
 import { Global } from "../global"
 import { Log } from "../util/log"
 import { BunProc } from "../bun"
+import { direct } from "../bun/direct"
 import { $ as bunShell } from "@/process/host-shell"
 import fs from "fs/promises"
 import fsSync from "fs"
@@ -289,7 +290,8 @@ export namespace LSPServer {
       log.info("typescript server", { tsserver })
       if (!tsserver) return
       const project = await projectBinary(tsserver)
-      const proc = await spawn(BunProc.which(), ["x", "typescript-language-server", "--stdio"], {
+      const args = await direct(["x", "typescript-language-server", "--stdio"], root)
+      const proc = await spawn(BunProc.which(), args, {
         cwd: root,
         env: {
           ...OpenScience.kernelEnv(process.env),
@@ -539,7 +541,7 @@ export namespace LSPServer {
         if (!resolved) return
         project = await projectBinary(resolved)
         bin = BunProc.which()
-        args = ["x", "biome", "lsp-proxy", "--stdio"]
+        args = await direct(["x", "biome", "lsp-proxy", "--stdio"], root)
       }
 
       const proc = await spawn(bin, args, {

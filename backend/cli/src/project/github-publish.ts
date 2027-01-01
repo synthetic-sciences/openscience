@@ -1,6 +1,7 @@
 import { GitHubApp } from "./github-app"
 import { devNull } from "node:os"
 import path from "node:path"
+import { GitIdentity } from "@/sandbox/git-identity"
 import { Sandbox } from "@/sandbox/sandbox"
 import { Config } from "@/config/config"
 import { OpenScience } from "@/openscience"
@@ -16,7 +17,7 @@ export namespace GitHubPublish {
   const gitEnvironment = () => ({
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot,
-    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_GLOBAL: GitIdentity.NONE,
     GIT_GRAFT_FILE: devNull,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_ALLOW_PROTOCOL: "",

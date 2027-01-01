@@ -111,6 +111,16 @@ for (const item of options.targets) {
     },
   })
 
+  if (item.os === "win32") {
+    // Starts commands in the Windows sandbox. .github/workflows/mxc-build.yml makes it.
+    const source = process.env.OPENSCIENCE_WXC_EXEC_PATH
+    if (source)
+      for (const name of ["wxc-exec.exe", "wxc-exec.LICENSE.md"])
+        await fs.promises.copyFile(path.join(path.dirname(source), name), path.join(output, "bin", name))
+    else if (Script.release) throw new Error("A Windows release needs OPENSCIENCE_WXC_EXEC_PATH")
+    else console.warn("This Windows build has no sandbox: OPENSCIENCE_WXC_EXEC_PATH is not set")
+  }
+
   if (item.os === "linux" && item.arch === "arm64") {
     const report = await assertLinuxArm64PageSize(path.join(output, "bin/openscience"))
     console.log(`verified ${name} has ${report.loads} ELF load segments compatible with 64KB-page kernels`)

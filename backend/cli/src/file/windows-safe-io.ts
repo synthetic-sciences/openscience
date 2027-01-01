@@ -3,6 +3,7 @@ import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { dlopen, FFIType } from "bun:ffi"
+import { RunPaths } from "../sandbox/run-paths"
 
 /**
  * Windows file mutations anchored by native handles.
@@ -116,6 +117,10 @@ export namespace WindowsSafeIO {
     SetFileInformationByHandle: {
       args: [FFIType.u64, FFIType.i32, FFIType.ptr, FFIType.u32],
       returns: FFIType.i32,
+    },
+    GetFinalPathNameByHandleW: {
+      args: [FFIType.u64, FFIType.ptr, FFIType.u32, FFIType.u32],
+      returns: FFIType.u32,
     },
     CloseHandle: {
       args: [FFIType.u64],
@@ -259,6 +264,28 @@ export namespace WindowsSafeIO {
     }
   }
 
+  /** Stop unless the opened object is really at its path, with no link on the
+   * way. Checks by name can each miss a folder that is a link for a moment. */
+  function reached(lock: Lock) {
+    const buffer = Buffer.alloc(65_536)
+    const length = Number(api().GetFinalPathNameByHandleW(lock.handle, buffer, buffer.byteLength / 2, 0))
+    if (!length || length * 2 >= buffer.byteLength) throw failure("GetFinalPathNameByHandleW", lock.path)
+    if (!equal(buffer.toString("utf16le", 0, length * 2), lock.path)) {
+      throw new Error(`Refusing to access ${lock.path}: the path changed during access`)
+    }
+  }
+
+  /** The object at `target`, reached without following a link. */
+  export function locate(target: string) {
+    const lock = openNative(target)
+    try {
+      reached(lock)
+      return { dev: FileIdentity.encode(BigInt(lock.identity.volume)), ino: FileIdentity.encode(lock.identity.index) }
+    } finally {
+      lock.close()
+    }
+  }
+
   async function canonical(target: string, type?: "file" | "directory") {
     const resolved = path.resolve(target)
     const [current, real] = await Promise.all([FileIdentity.lstat(resolved), fs.realpath(resolved)])
@@ -278,6 +305,7 @@ export namespace WindowsSafeIO {
       if (!FileIdentity.same(before.current, after.current)) {
         throw new Error(`Windows directory identity changed during access: ${before.resolved}`)
       }
+      if (RunPaths.active()) reached(locked)
       return locked
     } catch (error) {
       locked.close()
@@ -294,6 +322,7 @@ export namespace WindowsSafeIO {
       if (!locked.identity.reparse) {
         const real = await fs.realpath(resolved)
         if (!equal(real, resolved)) throw new Error(`Refusing an indirect Windows path: ${target}`)
+        if (RunPaths.active()) reached(locked)
       }
       return { locked, stat: current }
     } catch (error) {
@@ -525,16 +554,22 @@ export namespace WindowsSafeIO {
     }
   }
 
-  async function stage(parent: Lock, content: string | Uint8Array, mode: number) {
+  type Content = string | Uint8Array | AsyncIterable<Uint8Array>
+
+  async function stage(parent: Lock, content: Content, mode: number) {
     const child = safeName(`.openscience-${crypto.randomUUID()}.tmp`)
     const target = path.join(parent.path, child)
     const handle = await fs.open(target, "wx", mode)
     try {
-      await handle.writeFile(content)
+      if (typeof content === "string" || content instanceof Uint8Array) await handle.writeFile(content)
+      else for await (const chunk of content) await handle.writeFile(chunk)
       await handle.sync()
-    } finally {
+    } catch (error) {
       await handle.close()
+      await fs.rm(target, { force: true })
+      throw error
     }
+    await handle.close()
     return lockEntry(target, { mutable: true }).then(
       (locked) => ({ child, locked, target }),
       async (error) => {
@@ -750,14 +785,49 @@ export namespace WindowsSafeIO {
     }
   }
 
-  async function atomic(parent: Lock, child: string, content: Uint8Array) {
-    const staged = await stage(parent, content, 0o600)
+  async function atomic(parent: Lock, child: string, content: Content, mode = 0o600) {
+    const staged = await stage(parent, content, mode)
     const moved = { value: false }
     try {
       await renameHandle(staged.locked.locked, parent, child, { directory: parent, child: staged.child }, true)
       moved.value = true
     } finally {
       await cleanup(staged, moved.value)
+    }
+  }
+
+  /** Write a file whole, over whatever regular file has the name. */
+  export async function put(target: string, content: Content, options: Pick<WriteOptions, "afterVerify"> = {}) {
+    const parent = await createParent(target)
+    try {
+      await options.afterVerify?.(parent.path)
+      const current = await lockEntry(parent.path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return
+        throw error
+      })
+      current?.locked.close()
+      if (current && !current.stat.isFile()) throw new Error(`Only regular files can be replaced: ${target}`)
+      if (current && !(current.stat.mode & 0o200)) throw failure("write", target, ERROR_ACCESS_DENIED)
+      await atomic(parent.directory, parent.child, content, 0o666)
+    } finally {
+      parent.directory.close()
+    }
+  }
+
+  /** Delete a file, or a link itself; never a folder. */
+  export async function unlink(target: string) {
+    const parent = await existingParent(target)
+    try {
+      const { locked } = await lockEntry(parent.path, { mutable: true, reparse: true })
+      try {
+        if (locked.identity.type === "directory" && !locked.identity.reparse)
+          throw new Error(`Only files can be deleted: ${target}`)
+        dispose(locked)
+      } finally {
+        locked.close()
+      }
+    } finally {
+      parent.directory.close()
     }
   }
 

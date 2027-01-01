@@ -80,10 +80,19 @@ jobs:
           echo "source=$source" >> "$GITHUB_OUTPUT"
           echo "Preparing immutable npm test version $version from $source"
 
+  wxc-exec:
+    name: Build wxc-exec
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mxc-build.yml
+    with:
+      build-only: true
+
   # Builds the CLI and packs the 15-package candidate on one runner. Both
   # immutable caches keep their keys, so a resume of a version reuses them.
   build-cli:
-    needs: version
+    needs: [version, wxc-exec]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -110,10 +119,16 @@ jobs:
             backend/cli/dist
             frontend/workspace/dist/version.json
           key: npm-test-cli-v2-${{ needs.version.outputs.source }}-${{ needs.version.outputs.version }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: steps.npm-artifacts-cache.outputs.cache-hit != 'true' && steps.cli-build-cache.outputs.cache-hit != 'true'
+        with:
+          name: wxc-exec
+          path: ${{ runner.temp }}/wxc
       - name: Build all npm CLI packages
         if: steps.npm-artifacts-cache.outputs.cache-hit != 'true' && steps.cli-build-cache.outputs.cache-hit != 'true'
         run: ./backend/cli/script/build.ts
         env:
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ runner.temp }}/wxc/wxc-exec.exe
           OPENSCIENCE_CHANNEL: test
           OPENSCIENCE_VERSION: ${{ needs.version.outputs.version }}
           OPENSCIENCE_ARTIFACT_SOURCE: ${{ needs.version.outputs.source }}

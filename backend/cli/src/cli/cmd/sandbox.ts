@@ -4,6 +4,7 @@ import { UI } from "../ui"
 import { Instance } from "../../project/instance"
 import { Config } from "../../config/config"
 import { Sandbox } from "../../sandbox/sandbox"
+import { GitBash } from "../../shell/git-bash"
 
 const S = UI.Style
 
@@ -47,6 +48,10 @@ function printStatus(config?: Config.Sandbox) {
     UI.println(`  on missing backend   ${config?.onUnavailable ?? "error"}`)
     if (config?.allowWrite?.length) UI.println(`  extra writable   ${config.allowWrite.join(", ")}`)
   }
+  const shell = Sandbox.shell()
+  if (shell && !shell.ok) UI.println(`  shell     ${S.TEXT_WARNING}${shell.reason}${S.TEXT_NORMAL}`)
+  const warning = Sandbox.warning()
+  if (warning) UI.println(`  ${S.TEXT_WARNING}${warning}${S.TEXT_NORMAL}`)
   if (enabled && !d.available) {
     UI.println("")
     UI.println(
@@ -172,11 +177,49 @@ const TestCommand = cmd({
   },
 })
 
+const SetupCommand = cmd({
+  command: "setup",
+  describe: "Windows: install a Git Bash that works in the sandbox, for OpenScience alone",
+  handler: async () => {
+    UI.empty()
+    if (Sandbox.backend() !== "mxc") {
+      const { available, reason } = Sandbox.describe()
+      UI.println(
+        available ? "The sandbox of this computer needs no setup." : `No sandbox backend available — ${reason}.`,
+      )
+      if (!available) process.exitCode = 1
+      return
+    }
+    const ready = Sandbox.shell()
+    if (ready?.ok) {
+      UI.println(
+        `${S.TEXT_SUCCESS}Git Bash works in the sandbox${S.TEXT_NORMAL} ${S.TEXT_DIM}(${ready.file})${S.TEXT_NORMAL}`,
+      )
+      return
+    }
+    UI.println(`Downloading Git for Windows ${GitBash.RELEASE.version} (70 MB) for OpenScience alone…`)
+    try {
+      UI.println(
+        `${S.TEXT_SUCCESS_BOLD}Installed.${S.TEXT_NORMAL} ${S.TEXT_DIM}${await GitBash.install()}${S.TEXT_NORMAL}`,
+      )
+    } catch (error) {
+      UI.error(error instanceof Error ? error.message : String(error))
+      process.exitCode = 1
+    }
+  },
+})
+
 export const SandboxCommand = cmd({
   command: "sandbox",
   describe: "manage the agent execution sandbox (confine shell commands to the workspace)",
   builder: (yargs: Argv) =>
-    yargs.command(StatusCommand).command(EnableCommand).command(DisableCommand).command(TestCommand).demandCommand(0),
+    yargs
+      .command(StatusCommand)
+      .command(EnableCommand)
+      .command(DisableCommand)
+      .command(TestCommand)
+      .command(SetupCommand)
+      .demandCommand(0),
   handler: async () => {
     UI.empty()
     await showStatus()

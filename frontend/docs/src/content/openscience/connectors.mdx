@@ -92,7 +92,9 @@ The required language runtime and dependencies must be available. A local server
 
 In the sandbox, a server that you installed with npm can read its own package and the other packages in the same `node_modules` folder.
 
-A local server starts inside the execution sandbox. On a machine without a sandbox backend, such as Windows, OpenScience does not start it while **Customize → Sandbox → Sandbox agent commands** is on and **Fallback behavior** is **Refuse**, and the connector reports why. Use the server's remote MCP URL if it offers one, or choose **Warn & run** to start local servers without isolation. The project's **Action approval** mode does not change this.
+A local server starts inside the execution sandbox. On a machine without a sandbox backend, such as Windows 10, OpenScience does not start it while **Customize → Sandbox → Sandbox agent commands** is on and **Fallback behavior** is **Refuse**, and the connector reports why. Use the server's remote MCP URL if it offers one, or choose **Warn & run** to start local servers without isolation. The project's **Action approval** mode does not change this.
+
+On Windows, Bun cannot run a script from a folder that is only readable. So in the sandbox, a server that runs with `bunx`, or with `bun` from a folder outside the project, does not start. Use Node.js for it instead.
 
 ## CLI commands
 

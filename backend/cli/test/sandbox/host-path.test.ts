@@ -57,7 +57,7 @@ function flicker(root: string, target: string) {
   }
 }
 
-describe.skipIf(process.platform === "win32")("HostPath with the paths of one run", () => {
+describe("HostPath with the paths of one run", () => {
   test("reads through a link to an allowed file, not to a hidden one", async () => {
     await using tmp = await tmpdir()
     const at = await setup(tmp.path, "hide")
@@ -100,7 +100,8 @@ describe.skipIf(process.platform === "win32")("HostPath with the paths of one ru
     await fs.chmod(at.file, 0o600)
     await HostPath.write(at.file, "new")
     expect(await fs.readFile(at.file, "utf8")).toBe("new")
-    expect((await fs.stat(at.file)).mode & 0o777).toBe(0o600)
+    // Windows has no such mode.
+    if (process.platform !== "win32") expect((await fs.stat(at.file)).mode & 0o777).toBe(0o600)
     await HostPath.write(path.join(at.work, "deep", "er", "file"), "deep")
     expect(await fs.readFile(path.join(at.work, "deep", "er", "file"), "utf8")).toBe("deep")
     // A command can put a link at the name after the check. It is not followed.
@@ -135,7 +136,7 @@ describe.skipIf(process.platform === "win32")("HostPath with the paths of one ru
     await using tmp = await tmpdir()
     const at = await setup(tmp.path, "read")
     await fs.chmod(at.file, 0o444)
-    await expect(HostPath.write(at.file, "new")).rejects.toThrow("EACCES")
+    await expect(HostPath.write(at.file, "new")).rejects.toMatchObject({ code: "EACCES" })
     expect(await fs.readFile(at.file, "utf8")).toBe("allowed")
   })
 
@@ -143,6 +144,12 @@ describe.skipIf(process.platform === "win32")("HostPath with the paths of one ru
     await using tmp = await tmpdir()
     const at = await setup(tmp.path, "read")
     using _barrier = SafeFileIO.testing({ afterDirectoryVerify: () => swap(tmp.path) })
+    // Windows does not let anyone rename a folder that is held open.
+    if (process.platform === "win32") {
+      await expect(HostPath.write(at.file, "new")).rejects.toMatchObject({ code: "EBUSY" })
+      expect((await fs.readdir(tmp.path)).toSorted()).toEqual(["kept", "work"])
+      return
+    }
     await HostPath.write(at.file, "new")
     expect(await fs.readFile(path.join(at.kept, "file"), "utf8")).toBe("protected")
     expect(await fs.readFile(path.join(tmp.path, "parked", "file"), "utf8")).toBe("new")
@@ -179,7 +186,6 @@ describe.skipIf(process.platform === "win32")("HostPath with the paths of one ru
 })
 
 test("without such paths a link is followed, as plain file calls do", async () => {
-  if (process.platform === "win32") return
   await using tmp = await tmpdir()
   const [target, link] = [path.join(tmp.path, "target"), path.join(tmp.path, "link")]
   await fs.writeFile(target, "old")

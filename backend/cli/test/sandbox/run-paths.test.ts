@@ -8,8 +8,9 @@ import { tmpdir } from "../fixture/fixture"
 
 const options = { enabled: true, network: "deny", onUnavailable: "error" } as const
 const live = test.skipIf(!Sandbox.available())
-/** For tests that take permissions away, which does not stop root. */
-const user = test.skipIf(!Sandbox.available() || process.getuid?.() === 0)
+const windows = process.platform === "win32"
+/** For tests that take permissions away, which does not stop root. Windows has no such permissions. */
+const user = test.skipIf(!Sandbox.available() || windows || process.getuid?.() === 0)
 const linux = test.skipIf(Sandbox.backend() !== "bubblewrap")
 
 afterEach(() => RunPaths.reset())
@@ -33,7 +34,9 @@ async function tree(names: string[]) {
 
 type Grants = { workspace: string[]; readable?: string[]; options?: Sandbox.Options }
 
-async function run(command: string, cwd: string, grants: Grants) {
+async function run(input: string, cwd: string, grants: Grants) {
+  // The shell removes a backslash, so a Windows path would name no file.
+  const command = input.replace(/[A-Z]:\\[^\s"';&]*/g, (file) => file.replaceAll("\\", "/"))
   const plan = Sandbox.plan({ command, shell: "/bin/sh", cwd, options, ...grants })
   try {
     const proc = Bun.spawn([plan.file, ...(plan.args ?? [])], { cwd, stdout: "pipe", stderr: "pipe" })
@@ -198,7 +201,9 @@ describe("read and read-write", () => {
     const grants = { workspace: [t.at("work"), t.at("data/out"), t.at("data/log")], readable: [t.at("data")] }
     expect(await run("cat set && echo x > out/new && echo x > log", t.at("data"), grants)).toMatchObject({ exit: 0 })
     expect(t.text("data/log")).toBe("x\n")
-    await refused(["echo x > set", "echo x > new", "mv out ../work/out", "rm -f log"], t.at("data"), grants)
+    // Windows lets a command delete a file that it may write.
+    const remove = windows ? [] : ["rm -f log"]
+    await refused(["echo x > set", "echo x > new", "mv out ../work/out", ...remove], t.at("data"), grants)
   })
 
   live("a read-only parent leaves the project writable, with its git settings still protected", async () => {
@@ -262,7 +267,8 @@ describe("read and read-write", () => {
     await using t = await tree(["run/a/out/", "outside/note"])
     RunPaths.set({ "read-write": ["run", "run/a/out"] }, t.root)
     const grants = { workspace: [t.at("run"), t.at("run/a/out")] }
-    await refused(["mv a b", "mv a/out a/o", "rmdir a/out"], t.at("run"), grants)
+    // Windows lets it move the folder, so there only the next check counts.
+    if (!windows) await refused(["mv a b", "mv a/out a/o", "rmdir a/out"], t.at("run"), grants)
     // Should it be redirected all the same, no process starts.
     fs.renameSync(t.at("run/a"), t.at("run/b"))
     fs.mkdirSync(t.at("run/a"))
@@ -358,7 +364,7 @@ describe("a folder that a command makes unsearchable", () => {
     expect(t.text("run/a/config")).toBe("content of run/a/config\n")
   })
 
-  test("seatbelt keeps the rules it was given when a folder cannot be searched", async () => {
+  test.skipIf(windows)("seatbelt keeps the rules it was given when a folder cannot be searched", async () => {
     await using t = await tree(["run/a/private/note"])
     const policy = () =>
       Sandbox.seatbeltProfile({
@@ -487,7 +493,7 @@ describe("policy output", () => {
     expect(before).not.toContain(path.join(os.homedir()))
   })
 
-  test("seatbelt puts the rules from the outermost path in, then renames, then hidden paths", () => {
+  test.skipIf(windows)("seatbelt puts the rules from the outermost path in, then renames, then hidden paths", () => {
     const profile = Sandbox.seatbeltProfile({
       writable: ["/work/run", "/work/run/data/out", "/work/run/data/tmp"],
       unreadable: ["/work/run/private"],

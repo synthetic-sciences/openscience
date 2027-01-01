@@ -68,9 +68,12 @@ export namespace RunSearch {
       // The sandbox does not show the home folder or a system folder as a whole.
       // Whoever may read all of it gains little from a link, so search it directly.
       if (!rules && Sandbox.tooBroadToConfine(shown)) return direct
+      // Windows has no `/bin/sh`. There the launcher gives the sandbox its own folder.
+      const windows = Sandbox.backend() === "mxc"
       const wrapped = Sandbox.wrapArgv({
-        file: "/bin/sh",
-        args: ["-c", 'cd -- "$1" || exit 2; shift; exec "$@"', "sh", cwd, ...argv],
+        ...(windows
+          ? { file: argv[0], args: argv.slice(1) }
+          : { file: "/bin/sh", args: ["-c", 'cd -- "$1" || exit 2; shift; exec "$@"', "sh", cwd, ...argv] }),
         workspace: [],
         readable: [shown, path.dirname(argv[0])],
         unreadable: SignInStorage.paths(),
@@ -84,7 +87,7 @@ export namespace RunSearch {
       })
       return {
         argv: [wrapped.file, ...wrapped.args],
-        cwd: undefined,
+        cwd: windows ? cwd : undefined,
         [Symbol.dispose]: () => Sandbox.cleanup(wrapped),
       }
     }

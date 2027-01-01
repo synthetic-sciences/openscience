@@ -65,7 +65,7 @@ test.skipIf(windows)("commands and notebooks keep the user's PATH", async () => 
   expect(OpenScience.kernelEnv({ PATH: "/usr/bin" }).PATH).toBe("/usr/bin")
 })
 
-test.skipIf(!Sandbox.available())("the sandbox itself is never started from the project", async () => {
+test.skipIf(windows || !Sandbox.available())("the sandbox itself is never started from the project", async () => {
   await using tmp = await tmpdir()
   const { project, ran } = await planted(tmp.path, "bwrap", "sandbox-exec")
   HostPrograms.exclude(project)
@@ -304,4 +304,48 @@ test.skipIf(windows)("tools stay when the home folder is the project", () => {
   const before = process.env.PATH
   HostPrograms.exclude(os.homedir(), "/")
   expect(process.env.PATH).toBe(before!)
+})
+
+test.skipIf(!windows)("on Windows, a program that commands can write is not started either", async () => {
+  await using tmp = await tmpdir()
+  const project = path.join(tmp.path, "project")
+  const bin = path.join(project, ".venv", "Scripts")
+  const ran = path.join(tmp.path, "ran")
+  await fs.mkdir(bin, { recursive: true })
+  await Bun.$`git init -q`.cwd(project).quiet()
+  for (const name of ["git", "only-here"]) await Bun.write(path.join(bin, `${name}.cmd`), `@echo ran>>"${ran}"\r\n`)
+  const link = path.join(tmp.path, "link")
+  await fs.symlink(bin, link, "junction")
+  const slashes = bin.replaceAll("\\", "/")
+  process.env.PATH = [bin, link, slashes, PATH].join(path.delimiter)
+  expect(HostPrograms.which("only-here")).not.toBeNull()
+  await Instance.provide({ directory: project, fn: () => Instance.project.vcs })
+  expect(process.env.PATH).toBe(PATH!)
+  expect(HostPrograms.which("only-here", [bin, link, slashes])).toBeNull()
+  expect(HostPrograms.which("git")).not.toBeNull()
+  expect(await Bun.file(ran).exists()).toBe(false)
+  // The agent's own commands still get the PATH of the user.
+  expect(OpenScience.kernelEnv(process.env).PATH?.split(path.delimiter)[0]).toBe(bin)
+})
+
+test.skipIf(!windows)("on Windows, a start in System32 takes no program away", () => {
+  const system = path.join(process.env.SystemRoot!, "System32")
+  process.env.PATH = [system, PATH].join(path.delimiter)
+  const before = process.env.PATH
+  HostPrograms.start(system)
+  expect(process.env.PATH).toBe(before)
+  expect(HostPrograms.which("cmd")).not.toBeNull()
+})
+
+test.skipIf(!windows)("on Windows, a script does not start a program from the current folder", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(path.join(tmp.path, "planted-tool.cmd"), "@echo planted\r\n")
+  const code = `
+    const { HostPrograms } = await import(${JSON.stringify(path.join(import.meta.dir, "../../src/process/host-programs.ts"))})
+    const run = (env) => Bun.spawnSync([process.env.COMSPEC, "/d", "/c", "planted-tool"], { cwd: ${JSON.stringify(tmp.path)}, env }).stdout.toString().trim()
+    HostPrograms.start(${JSON.stringify(path.join(tmp.path, "project"))})
+    console.log(JSON.stringify([run(process.env), run(HostPrograms.environment(process.env))]))`
+  const { NoDefaultCurrentDirectoryInExePath: _, ...env } = process.env
+  const child = Bun.spawnSync([process.execPath, "-e", code], { cwd: path.join(import.meta.dir, "../.."), env })
+  expect(JSON.parse(child.stdout.toString())).toEqual(["", "planted"])
 })

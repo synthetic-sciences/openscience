@@ -109,6 +109,10 @@ Update OpenScience, then retry **Set up or repair** in **Customize → Compute**
 
 If `EPERM`, `EACCES`, or `EBUSY` persists, finish running Python or R work, close other OpenScience instances, and reopen the app before retrying. Keep the existing data folder. Add the full error text, including both rename paths, your Windows and OpenScience versions, and whether Python or R execution also fails to [issue #714](https://github.com/synthetic-sciences/openscience/issues/714).
 
+## On Windows, a commit fails without a message
+
+In the Windows sandbox, the shell that git starts for a hook sometimes does not start. `git commit` then ends with exit code 1, prints nothing, and makes no commit. Run the command again. This is a fault of the Git Bash test version that the sandbox needs at the moment.
+
 ## A connector will not connect
 
 In **Customize → Connectors**, check whether it is saved but off, awaiting authorization, or reporting an error.

@@ -1,7 +1,6 @@
 import { $ } from "bun"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import fs from "fs"
-import os from "os"
 import path from "path"
 import { OpenScience } from "../../src/openscience"
 import { Instance } from "../../src/project/instance"
@@ -54,7 +53,7 @@ describe("the agent's git identity", () => {
     await Instance.provide({
       directory: tmp.path,
       fn: async () => {
-        expect(GitIdentity.file()).toBe(os.devNull)
+        expect(GitIdentity.file()).toBe(GitIdentity.NONE)
         await GitIdentity.init()
         const file = OpenScience.kernelEnv({}).GIT_CONFIG_GLOBAL!
         expect(await $`git config --file ${file} --list`.text()).toBe(

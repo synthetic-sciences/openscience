@@ -4,11 +4,10 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { spawn, type ChildProcess } from "node:child_process"
-import { fileURLToPath } from "node:url"
 import { DarwinResponsibilityLauncher } from "./darwin-responsibility-launcher"
 import { ProcessIdentity } from "./process-identity"
 import { LinuxSubreaper } from "./linux-subreaper"
-import { isSourceRuntime } from "./source-runtime"
+import { selfArgs } from "./source-runtime"
 
 export const WINDOWS_JOB_LAUNCHER_ARG = "__openscience_windows_job_launcher__"
 
@@ -78,11 +77,10 @@ export namespace WindowsJobLauncher {
     }
     const release = path.join(os.tmpdir(), `openscience-job-release-${process.pid}-${crypto.randomUUID()}`)
     if (process.platform === "linux" && input.linuxOwner) pendingLinuxLaunches.add(release)
-    const entry = fileURLToPath(new URL("../bootstrap.ts", import.meta.url))
     return {
       file: process.execPath,
       args: [
-        ...(isSourceRuntime() ? [entry] : []),
+        ...selfArgs(),
         WINDOWS_JOB_LAUNCHER_ARG,
         release,
         ...(input.linuxOwner ? ["linux", String(input.linuxOwner.pid), input.linuxOwner.identity] : []),
@@ -269,7 +267,12 @@ export namespace WindowsJobLauncher {
         stdio: "inherit",
       })
       for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        process.on(signal, () => child.kill(signal))
+        process.on(signal, () => {
+          // Windows gives Ctrl+C to every program of a terminal, so the shell has
+          // it already. `kill` would end the shell at once.
+          if (signal === "SIGINT" && process.stdin.isTTY) return
+          child.kill(signal)
+        })
       }
       return new Promise<number>((resolve, reject) => {
         child.once("error", reject)

@@ -4,16 +4,21 @@ import fs from "fs"
 import { spawn, spawnSync } from "child_process"
 import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
+import { GitBash } from "@/shell/git-bash"
 import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
 import { EgressRuntime } from "./egress-runtime"
 import * as EgressShim from "./egress-shim"
+import type { SandboxBackend } from "./backend"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
+import { HardLinks } from "./hard-links"
+import { Global } from "@/global"
 import { SafeFileIO } from "@/file/safe-io"
+import { Mxc } from "./mxc"
 import { RunPaths } from "./run-paths"
 import { HostPrograms } from "@/process/host-programs"
-import { isSourceRuntime } from "@/process/source-runtime"
+import { isSourceRuntime, selfArgs } from "@/process/source-runtime"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -37,7 +42,7 @@ const log = Log.create({ service: "sandbox" })
  * root; mounting the host root, even read-only, would defeat read isolation.
  */
 export namespace Sandbox {
-  export type Backend = "seatbelt" | "bubblewrap" | "none"
+  export type Backend = SandboxBackend
 
   export interface Policy {
     /** Absolute paths the sandboxed process may write to. */
@@ -175,6 +180,10 @@ export namespace Sandbox {
       if (!bin) return "none"
       return probeBubblewrap(bin) ? "bubblewrap" : "none"
     }
+    if (process.platform === "win32") {
+      const program = Mxc.executable()
+      return program && Mxc.works(program) ? "mxc" : "none"
+    }
     return "none"
   })
 
@@ -218,12 +227,26 @@ export namespace Sandbox {
         tool: "bwrap",
       }
     }
+    if (b === "mxc") {
+      return {
+        platform: process.platform,
+        backend: b,
+        available: true,
+        readIsolation: "grant_only",
+        networkIsolation: "deny_all",
+        tool: "wxc-exec.exe",
+      }
+    }
     const reason =
       process.platform === "darwin"
         ? "sandbox-exec not found on PATH"
         : process.platform === "linux"
           ? "bubblewrap (bwrap) is not installed, or unprivileged user namespaces are disabled"
-          : `no sandbox backend for platform "${process.platform}"`
+          : process.platform === "win32"
+            ? Mxc.executable()
+              ? "this Windows version cannot run the sandbox; it needs Windows 11 version 24H2 or later, with current updates"
+              : "wxc-exec.exe is missing from this installation"
+            : `no sandbox backend for platform "${process.platform}"`
     return {
       platform: process.platform,
       backend: "none",
@@ -270,20 +293,28 @@ export namespace Sandbox {
     GitGuard.sweep(true)
   })
 
-  function runtimePath(temporary: string, runtime?: { python?: string; path?: string }) {
+  function runtimePath(temporary: string, runtime: { python?: string; path?: string } | undefined, b: SandboxBackend) {
+    const value = selectedPath(temporary, runtime)
+    return value !== undefined && b === "mxc" ? GitBash.withoutPrograms(value) : value
+  }
+
+  function selectedPath(temporary: string, runtime?: { python?: string; path?: string }) {
     if (!runtime?.python) return runtime?.path
-    // Windows Python installations carry DLLs beside python.exe and cannot
-    // rely on privileged symlink creation. Keep their selected directory first.
-    if (process.platform === "win32") {
-      return [path.dirname(runtime.python), runtime.path ?? HostPrograms.userPath()]
-        .filter(Boolean)
-        .join(path.delimiter)
-    }
     const bin = path.join(temporary, "runtime", "bin")
     fs.mkdirSync(bin, { recursive: true })
     // A symlink placed outside a venv loses its pyvenv.cfg lookup and starts
     // the base interpreter instead. exec preserves the selected binary path.
     const wrapper = `#!/bin/sh\nexec '${runtime.python.replaceAll("'", "'\\''")}' "$@"\n`
+    // Windows Python installations carry DLLs beside python.exe and cannot
+    // rely on privileged symlink creation. Keep their selected directory first.
+    // Most have no python3.exe: without the wrapper, Git Bash finds the shortcut
+    // to the Microsoft Store, which does not start in the sandbox.
+    if (process.platform === "win32") {
+      fs.writeFileSync(path.join(bin, "python3"), wrapper, { flag: "wx" })
+      return [path.dirname(runtime.python), bin, runtime.path ?? HostPrograms.userPath()]
+        .filter(Boolean)
+        .join(path.delimiter)
+    }
     for (const name of ["python", "python3"]) {
       fs.writeFileSync(path.join(bin, name), wrapper, { flag: "wx", mode: 0o700 })
     }
@@ -316,20 +347,23 @@ PATH="$PATH:/usr/bin:/bin" rm -f "$ready"
 exec "$@"`
 
   /** Send the command's tools to the proxy, whatever proxy the user has. */
+  function proxyEnvironment(proxy: string) {
+    const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
+    return [
+      ...both("http_proxy", proxy),
+      ...both("https_proxy", proxy),
+      ...both("all_proxy", ""),
+      // What a command starts itself is in its own sandbox, so not behind the proxy.
+      ...both("no_proxy", "localhost,127.0.0.1,::1"),
+      // Node's own fetch looks at these variables only when told to.
+      "NODE_USE_ENV_PROXY=1",
+    ]
+  }
+
+  const proxyAddress = (route: { port: number; secret: string }) => `http://os:${route.secret}@127.0.0.1:${route.port}`
+
   function withEgress(argv: string[], temporary: string, egress?: EgressRuntime.Route) {
     if (!egress) return argv
-    const environment = (proxy: string) => {
-      const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
-      return [
-        ...both("http_proxy", proxy),
-        ...both("https_proxy", proxy),
-        ...both("all_proxy", ""),
-        // What a command starts itself is in its own sandbox, so not behind the proxy.
-        ...both("no_proxy", "localhost,127.0.0.1,::1"),
-        // Node's own fetch looks at these variables only when told to.
-        "NODE_USE_ENV_PROXY=1",
-      ]
-    }
     if (egress.kind === "socket")
       return [
         "/bin/sh",
@@ -337,16 +371,15 @@ exec "$@"`
         START_HELPER,
         "sh",
         "/usr/bin/env",
-        ...environment(`http://127.0.0.1:${EGRESS_PORT}`),
+        ...proxyEnvironment(`http://127.0.0.1:${EGRESS_PORT}`),
         ...argv,
       ]
     // Other users of this computer can read the arguments of a process, and the
     // secret would let them use the proxy. The private temp folder is not theirs.
     const file = path.join(temporary, "proxy-environment")
-    const proxy = `http://os:${egress.secret}@127.0.0.1:${egress.port}`
     fs.writeFileSync(
       file,
-      environment(proxy)
+      proxyEnvironment(proxyAddress(egress))
         .map((line) => `export ${line}\n`)
         .join(""),
       { flag: "wx", mode: 0o600 },
@@ -358,8 +391,11 @@ exec "$@"`
    * that nothing outside it, such as its launcher, ever sees the values.
    * A command with approved network can carry the user's publishing login, so
    * no folder where a command could have put its own `git` comes first there. */
+  const runFolders = (approved?: boolean) =>
+    RunPaths.folders().filter((folder) => !approved || !HostPrograms.writable(folder))
+
   function withRunEnvironment(argv: string[], approved?: boolean) {
-    const folders = RunPaths.folders().filter((folder) => !approved || !HostPrograms.writable(folder))
+    const folders = runFolders(approved)
     const first = folders.length
       ? ["/bin/sh", "-c", 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$@"', "sh", folders.join(path.delimiter)]
       : []
@@ -382,6 +418,100 @@ exec "$@"`
       ...argv,
     ]
     return withEgress(command, temporary, policy.egress)
+  }
+
+  /** The program to start in the sandbox, and what else it must read. On Windows,
+   * not every Git Bash works there, and `cmd.exe` cannot take the agent's commands. */
+  function program(file: string, script = false): { file: string; readable: string[] } {
+    if (backend() !== "mxc") return { file, readable: [] }
+    const bash = /^(ba)?sh(\.exe)?$/i.test(path.basename(file))
+    if (!bash && !script) return { file, readable: [] }
+    const selected = GitBash.select([...new Set([...(bash ? [file] : []), ...Shell.gitBash()])])
+    return { file: selected, readable: [GitBash.root(selected)] }
+  }
+
+  /** Windows: whether commands of the agent can start. Undefined elsewhere. */
+  export function shell(): { ok: true; file: string } | { ok: false; reason: string } | undefined {
+    if (backend() !== "mxc") return
+    try {
+      return { ok: true, file: GitBash.select(Shell.gitBash()) }
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /** Windows: something on this computer that weakens the sandbox. */
+  export function warning(): string | undefined {
+    if (backend() !== "mxc" || !Mxc.webClient()) return
+    return "The Windows service WebClient runs. A command can make it send a request to a server, also when its own network is closed. Stop the service if you do not need it."
+  }
+
+  /** Windows: every name to hide, so that a second name of a file does not open it.
+   * The folders of OpenScience itself are not searched: a project in its trash
+   * can share files with other projects, and those must stay readable. */
+  function hiddenNames(paths: string[]): string[] {
+    const own = [Global.Path.data, Global.Path.state]
+    const searched = paths.filter(
+      (value) => !HardLinks.folder(value) || !own.some((folder) => Filesystem.contains(folder, value)),
+    )
+    return [...paths.map(Mxc.deniable), ...HardLinks.others(searched)]
+  }
+
+  /** What the sandbox sets for a command, beside what its caller gives it. */
+  interface Setting {
+    temporary: string
+    runtimePath?: string
+    /** A process of the agent: it gets --sandbox-env and --sandbox-path. */
+    agent?: boolean
+    /** The user approved its network access. */
+    approved?: boolean
+  }
+
+  /** Windows has no `env` program, so the launcher sets these instead. */
+  function mxcSpec(argv: string[], policy: Policy, setting: Setting): Spec {
+    const { temporary } = setting
+    const program = Mxc.executable()
+    if (!program) throw new UnavailableError("wxc-exec.exe is no longer in this installation")
+    const proxy = policy.egress?.kind === "port" ? policy.egress : undefined
+    if (policy.egress && !proxy) throw new UnavailableError("The Windows sandbox reaches the proxy through a port only")
+    const lines = [
+      ...["TMPDIR", "TMP", "TEMP"].map((name) => `${name}=${temporary}`),
+      ...(setting.runtimePath ? [`PATH=${setting.runtimePath}`] : []),
+      ...(setting.agent ? RunPaths.variables() : []),
+      // MXC sets the address itself.
+      ...(proxy ? ["NODE_USE_ENV_PROXY=1"] : []),
+    ]
+    const limits = policy.run?.limits ?? []
+    const file = Mxc.prepare({
+      program,
+      argv,
+      environment: Object.fromEntries(
+        lines.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      ),
+      folders: setting.agent ? runFolders(setting.approved) : [],
+      policy: {
+        hidden: hiddenNames(policy.unreadable ?? []),
+        readOnly: [
+          ...(policy.readOnly ?? []),
+          ...(policy.protected ?? []),
+          ...limits.filter((item) => !item.write).map((item) => item.path),
+        ],
+        writable: [...policy.writable, ...limits.filter((item) => item.write).map((item) => item.path)],
+        readable: [...Mxc.system(), ...(policy.readable ?? [])],
+        temporary,
+        // As on Linux and macOS: only a command that the user approved gets it.
+        network: policy.escalatedNetwork === true,
+        ...(proxy ? { proxy: proxyAddress(proxy) } : {}),
+      },
+    })
+    return { file: process.execPath, args: [...selfArgs(), Mxc.LAUNCHER_ARG, file] }
+  }
+
+  /** The program to spawn for `argv`, with its settings, in the active sandbox. */
+  function launchSpec(argv: string[], policy: Policy, setting: Setting): Spec {
+    if (backend() === "mxc") return mxcSpec(argv, policy, setting)
+    const command = setting.agent ? withRunEnvironment(argv, setting.approved) : argv
+    return specForArgv(withTempEnvironment(command, setting.temporary, policy, setting.runtimePath), policy)!
   }
 
   /** Stable writable config/cache roots for tools launched through the shell.
@@ -542,8 +672,10 @@ exec "$@"`
   /** Every symlink that the system follows to reach `paths`, as it is now. */
   export function symlinks(paths: string[]): RunRules["links"] {
     const found = new Map<string, string>()
+    // Without the root: on Windows that is a part such as `C:`.
+    const names = (value: string) => value.slice(path.parse(value).root.length).split(path.sep)
     for (const input of paths.filter((value) => path.isAbsolute(value))) {
-      const parts = input.split(path.sep)
+      const parts = names(input)
       let cursor = path.parse(input).root
       // As many links as Linux follows, so a loop ends.
       for (let followed = 0; parts.length && followed < 40;) {
@@ -554,7 +686,7 @@ exec "$@"`
           continue
         }
         found.set(next, target)
-        parts.unshift(...target.split(path.sep))
+        parts.unshift(...names(target))
         if (path.isAbsolute(target)) cursor = path.parse(target).root
         followed++
       }
@@ -621,6 +753,40 @@ exec "$@"`
 
   /** Read-only roots needed to launch common local research runtimes. These
    * are installation/code roots, never the user's home directory as a whole. */
+  /** What the programs in a folder also read, when they are installed for one
+   * user: outside `Program Files`, the sandbox does not open it by itself. */
+  export function windowsInstallation(folder: string): string[] {
+    const has = (...parts: string[]) => fs.existsSync(path.join(...parts))
+    if (has(folder, "git.exe")) {
+      const root = GitBash.root(path.join(folder, "git.exe"))
+      return has(root, "usr", "bin") ? [root] : []
+    }
+    if (has(folder, "Rscript.exe")) {
+      const root = path.dirname(/^(x64|i386)$/i.test(path.basename(folder)) ? path.dirname(folder) : folder)
+      return has(root, "library", "base") ? [root] : []
+    }
+    // MSYS2 keeps the library beside the folder of the programs.
+    if (has(folder, "python.exe") && /^bin$/i.test(path.basename(folder))) {
+      const root = path.dirname(folder)
+      return has(root, "lib") && fs.readdirSync(path.join(root, "lib")).some((name) => /^python3/i.test(name))
+        ? [root]
+        : []
+    }
+    // A virtual environment names its Python in a file. A command can change
+    // that file, so only a folder that has a Python counts, and never a network
+    // path: only looking at one sends the user's login to that server.
+    try {
+      const settings = fs.readFileSync(path.join(path.dirname(folder), "pyvenv.cfg"), "utf8")
+      const home = settings.match(/^home\s*=\s*(.+?)\s*$/m)?.[1]
+      const local = process.platform === "win32" ? /^[a-z]:[\\/](?![\\/])/i : /^\/(?!\/)/
+      if (!home || !local.test(home)) return []
+      const real = fs.realpathSync.native(home)
+      return has(real, "python.exe") ? [real] : []
+    } catch {
+      return []
+    }
+  }
+
   function runtimeReadRoots(entrypoints: string[]): string[] {
     const roots = new Set<string>()
     const add = (value?: string | null) => {
@@ -637,6 +803,8 @@ exec "$@"`
       roots.add(value)
     }
     const installation = (value: string) => {
+      // The markers are written with `/`, and the length stays the same.
+      const slashed = process.platform === "win32" ? value.replaceAll("\\", "/") : value
       const versioned = [
         { marker: "/.pyenv/versions/", depth: 1 },
         { marker: "/.asdf/installs/", depth: 2 },
@@ -648,15 +816,15 @@ exec "$@"`
         { marker: "/conda/envs/", depth: 1 },
         { marker: "/miniconda3/envs/", depth: 1 },
         { marker: "/.nvm/versions/node/", depth: 1 },
-      ].find((item) => value.includes(item.marker))
+      ].find((item) => slashed.includes(item.marker))
       if (versioned) {
-        const start = value.indexOf(versioned.marker) + versioned.marker.length
-        const parts = value.slice(start).split(path.sep).slice(0, versioned.depth)
+        const start = slashed.indexOf(versioned.marker) + versioned.marker.length
+        const parts = slashed.slice(start).split("/").slice(0, versioned.depth)
         add(value.slice(0, start) + parts.join(path.sep))
         return
       }
       for (const marker of ["/.bun/", "/.pyenv/", "/.asdf/", "/.volta/"]) {
-        const index = value.indexOf(marker)
+        const index = slashed.indexOf(marker)
         if (index >= 0) {
           add(value.slice(0, index + marker.length - 1))
           return
@@ -671,7 +839,9 @@ exec "$@"`
     }
     for (const value of HostPrograms.userPath().split(path.delimiter)) {
       add(value)
-      if (path.isAbsolute(value)) installation(value)
+      if (!path.isAbsolute(value)) continue
+      installation(value)
+      if (process.platform === "win32") windowsInstallation(value).forEach(add)
     }
     for (const value of [
       "/opt/homebrew",
@@ -688,6 +858,7 @@ exec "$@"`
       const located = path.isAbsolute(entrypoint) ? entrypoint : Bun.which(entrypoint)
       if (!located) continue
       add(path.dirname(located))
+      if (process.platform === "win32") windowsInstallation(path.dirname(located)).forEach(add)
       try {
         const real = fs.realpathSync.native(located)
         add(path.dirname(real))
@@ -711,6 +882,10 @@ exec "$@"`
   export function tooBroadToConfine(p: string): boolean {
     if (p === "/" || p === path.parse(p).root) return true
     const home = os.homedir()
+    if (process.platform === "win32") {
+      // Windows compares names without regard to capitals.
+      return [home, ...Mxc.system()].some((root) => Filesystem.contains(p, root))
+    }
     if (p === home) return true
     if (home.startsWith(p + path.sep)) return true // ancestor of home, e.g. "/home", "/Users"
     const roots = [
@@ -779,7 +954,7 @@ exec "$@"`
     // Found here rather than granted, so one that cannot be looked up is only left out.
     const runtimeInputs = [
       ...runtimeReadRoots(input.entrypoints ?? []),
-      ...[GitIdentity.file()].filter((file) => file !== os.devNull),
+      ...[GitIdentity.file()].filter((file) => file !== GitIdentity.NONE),
     ]
     const grantedInputs = [
       ...input.workspace,
@@ -1271,7 +1446,7 @@ exec "$@"`
       if (input.runtime?.python && process.platform !== "win32") {
         const temporary = privateTemp()
         try {
-          const selectedPath = runtimePath(temporary, input.runtime)!
+          const selectedPath = runtimePath(temporary, input.runtime, b)!
           return {
             file: `export PATH='${selectedPath.replaceAll("'", "'\\''")}'; ${input.command}`,
             useShell: input.shell,
@@ -1289,27 +1464,23 @@ exec "$@"`
     }
     const temporary = privateTemp()
     try {
+      const shell = program(input.shell, true)
       const policy = buildPolicy({
         workspace: input.workspace,
         temporary,
-        readable: input.readable,
+        readable: [...(input.readable ?? []), ...shell.readable],
         readOnly: input.readOnly,
         unreadable: input.unreadable,
-        entrypoints: [input.shell, input.runtime?.python].filter((value): value is string => !!value),
+        entrypoints: [shell.file, input.runtime?.python].filter((value): value is string => !!value),
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = specForArgv(
-        withTempEnvironment(
-          input.agent
-            ? withRunEnvironment([input.shell, "-c", input.command], input.escalateNetwork)
-            : [input.shell, "-c", input.command],
-          temporary,
-          policy,
-          runtimePath(temporary, input.runtime),
-        ),
-        policy,
-      )!
+      const s = launchSpec([shell.file, "-c", input.command], policy, {
+        temporary,
+        runtimePath: runtimePath(temporary, input.runtime, b),
+        agent: input.agent,
+        approved: input.escalateNetwork,
+      })
       log.info("sandboxing command", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, useShell: false, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
@@ -1371,9 +1542,9 @@ exec "$@"`
     environment?: Record<string, string | undefined>
   }): Wrapped {
     const { backend: b, warning } = decide(input.options)
-    const load = (args: string[]) => withLoaderEnvironment([input.file, ...args], input.environment)
+    const load = (file: string, args: string[]) => withLoaderEnvironment([file, ...args], input.environment)
     if (b === "none" && !input.runtime) {
-      const { argv, environment } = load(typeof input.args === "function" ? input.args() : input.args)
+      const { argv, environment } = load(input.file, typeof input.args === "function" ? input.args() : input.args)
       return {
         file: argv[0]!,
         args: argv.slice(1),
@@ -1385,32 +1556,39 @@ exec "$@"`
     }
     const temporary = privateTemp()
     try {
-      const selectedPath = runtimePath(temporary, input.runtime)
+      const selectedPath = runtimePath(temporary, input.runtime, b)
       const args = typeof input.args === "function" ? input.args(selectedPath) : input.args
-      const { argv: program, environment } = load(args)
-      if (b === "none")
+      if (b === "none") {
+        const { argv, environment } = load(input.file, args)
         return {
-          file: program[0]!,
-          args: program.slice(1),
+          file: argv[0]!,
+          args: argv.slice(1),
           environment,
           temporary,
           sandboxed: false,
           backend: "none",
           warning,
         }
+      }
+      const start = program(input.file)
+      const { argv, environment } = load(start.file, args)
       const policy = buildPolicy({
         workspace: input.workspace,
         temporary,
-        readable: input.readable,
+        readable: [...(input.readable ?? []), ...start.readable],
         readOnly: input.readOnly,
         extraWritable: input.extraWritable,
         unreadable: input.unreadable,
-        entrypoints: [input.file, input.runtime?.python].filter((value): value is string => !!value),
+        entrypoints: [start.file, input.runtime?.python].filter((value): value is string => !!value),
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const argv = input.agent ? withRunEnvironment(program, input.escalateNetwork) : program
-      const s = specForArgv(withTempEnvironment(argv, temporary, policy, selectedPath), policy)!
+      const s = launchSpec(argv, policy, {
+        temporary,
+        runtimePath: selectedPath,
+        agent: input.agent,
+        approved: input.escalateNetwork,
+      })
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, environment, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
@@ -1470,23 +1648,39 @@ exec "$@"`
     const b = backend()
     if (b === "none") return { backend: b, available: false, checks: [], ok: false }
 
-    const shell = Shell.acceptable()
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-sbx-"))
     const outside = path.join(os.homedir(), `.openscience-sbx-escape-${process.pid}`)
     const outsideRead = path.join(os.tmpdir(), `.openscience-sbx-sibling-${process.pid}`)
     const checks: Check[] = []
 
+    // Windows may have no Git Bash that works here yet, so it uses `cmd.exe`,
+    // whose rules for quotes a script file avoids.
+    const windows = b === "mxc"
+    const shell = windows ? path.join(Mxc.system()[0]!, "System32", "cmd.exe") : Shell.acceptable()
+    const line = (command: string) => {
+      if (!windows) return ["-c", command]
+      // With its folder: Windows can be set not to look for programs in the current one.
+      fs.writeFileSync(path.join(work, "check.cmd"), `@echo off\r\n${command.replaceAll("%", "%%")} || exit /b 1\r\n`)
+      return ["/d", "/c", ".\\check.cmd"]
+    }
+    // By its path: Git has another program with the name `find`.
+    const filter = windows ? `"${path.join(path.dirname(shell), "find.exe")}"` : "grep"
+    const read = (file: string) => `${windows ? "type" : "cat"} "${file}"`
+    const put = (file: string) => (windows ? `echo x> "${file}"` : `printf x > "${file}"`)
+    const move = (from: string, to: string) => `${windows ? "move /y" : "mv -f"} "${from}" "${to}"`
+    const folder = (name: string) => `${windows ? "mkdir" : "mkdir -p"} "${name}"`
+
     const run = async (command: string, network: "allow" | "deny") => {
-      const p = plan({ command, shell, cwd: work, workspace: [work], options: { enabled: true, network } })
+      const p = wrapArgv({ file: shell, args: line(command), workspace: [work], options: { enabled: true, network } })
       try {
-        return await runAsync(p.file, p.args ?? [], work)
+        return await runAsync(p.file, p.args, work)
       } finally {
         cleanup(p)
       }
     }
 
     try {
-      const inside = await run(`printf hi > "${work}/probe" && cat "${work}/probe"`, "allow")
+      const inside = await run(`${put(path.join(work, "probe"))} && ${read(path.join(work, "probe"))}`, "allow")
       const insideOk = inside.status === 0
       checks.push({
         name: "write inside the workspace succeeds",
@@ -1507,7 +1701,7 @@ exec "$@"`
       }
 
       fs.writeFileSync(outsideRead, "sibling-secret", { mode: 0o600 })
-      const ungrantedRead = await run(`cat "${outsideRead}"`, "deny")
+      const ungrantedRead = await run(read(outsideRead), "deny")
       checks.push({
         name: "read outside explicit grants is blocked",
         pass: ungrantedRead.status !== 0,
@@ -1515,7 +1709,7 @@ exec "$@"`
       })
 
       fs.rmSync(outside, { force: true })
-      const escape = await run(`printf x > "${outside}"`, "allow")
+      const escape = await run(put(outside), "allow")
       const escaped = fs.existsSync(outside)
       checks.push({
         name: "write outside the workspace is blocked",
@@ -1547,7 +1741,7 @@ exec "$@"`
             options: { enabled: true, network: input.egress ? "allowlist" : "deny" },
             ...input,
           })
-          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary, policy), policy)!
+          const spec = launchSpec([shell, ...line(command)], policy, { temporary })
           return await runAsync(spec.file, spec.args, root)
         } finally {
           cleanup({ temporary })
@@ -1561,15 +1755,18 @@ exec "$@"`
           ],
         })
       // Without this, a sandbox that cannot start would pass for one that refuses.
-      const control = await ruled(`cat "${locked}" && printf x > "${root}/run/open"`)
-      const reads = [await ruled(`cat "${hidden}/key"`), await ruled(`mv "${root}/run" "${root}/moved"`)]
+      const control = await ruled(`${read(locked)} && ${put(path.join(root, "run", "open"))}`)
+      const reads = [
+        await ruled(read(path.join(hidden, "key"))),
+        await ruled(move(path.join(root, "run"), path.join(root, "moved"))),
+      ]
       checks.push({
         name: "a hidden path inside a writable folder is unreadable",
         pass: control.status === 0 && reads.every((result) => result.status !== 0),
         detail: control.status === 0 ? undefined : firstLine(control.stderr),
       })
-      const write = await ruled(`printf x > "${locked}"`)
-      const replace = await ruled(`mv -f "${root}/run/open" "${locked}"`)
+      const write = await ruled(put(locked))
+      const replace = await ruled(move(path.join(root, "run", "open"), locked))
       checks.push({
         name: "a read-only file inside a writable folder is unwritable",
         pass:
@@ -1586,8 +1783,8 @@ exec "$@"`
       fs.writeFileSync(path.join(git, "HEAD"), "ref: refs/heads/main\n")
       fs.writeFileSync(path.join(git, "config"), "")
       const hook = path.join(git, "hooks", "pre-commit")
-      const direct = await run(`printf x > "${hook}"`, "deny")
-      const renamed = await run(`mv "${git}" "${git}-old" && mkdir -p "${git}/hooks" && printf x > "${hook}"`, "deny")
+      const direct = await run(put(hook), "deny")
+      const renamed = await run(`${move(git, `${git}-old`)} && ${folder(path.dirname(hook))} && ${put(hook)}`, "deny")
       const planted = fs.existsSync(hook)
       checks.push({
         name: "git hooks cannot be planted",
@@ -1600,7 +1797,7 @@ exec "$@"`
         try {
           const target = `http://127.0.0.1:${server.port}`
           const control = await fetch(target).then((response) => response.text())
-          const denied = await run(`curl -m 2 -s -o /dev/null ${target}`, "allow")
+          const denied = await run(`curl -m 2 -s ${target}`, "allow")
           checks.push({
             name: "network sockets are denied by the backend",
             pass: control === "sandbox probe" && denied.status !== 0,
@@ -1614,7 +1811,9 @@ exec "$@"`
           })
           try {
             const get = (url: string, flags = "") =>
-              under(`curl -m 5 -sS -f ${flags} ${url} | grep -q "sandbox probe"`, { egress: proxy.route })
+              under(`curl -m 5 -sS -f ${flags} ${url} | ${filter} "sandbox probe"`, {
+                egress: proxy.route,
+              })
             const listed = await get(`http://listed.test:${server.port}/`)
             const reached = listed.status === 0
             checks.push({
@@ -1629,7 +1828,7 @@ exec "$@"`
               pass: reached && other.status !== 0,
               detail: other.status === 0 ? "the proxy let it through" : undefined,
             })
-            const past = await get(target, "--noproxy '*'")
+            const past = await get(target, `--noproxy "*"`)
             checks.push({
               name: "a connection past the proxy is refused",
               pass: reached && past.status !== 0,

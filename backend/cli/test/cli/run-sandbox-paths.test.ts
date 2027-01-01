@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -94,7 +95,7 @@ async function setup(url: string) {
       stdout: "pipe",
       stderr: "pipe",
     })
-    const watchdog = setTimeout(() => child.kill(), 40_000)
+    const watchdog = setTimeout(() => child.kill(), process.platform === "win32" ? 80_000 : 40_000)
     const [code, stdout, stderr] = await Promise.all([
       child.exited,
       new Response(child.stdout).text(),
@@ -224,7 +225,8 @@ test.skipIf(!Sandbox.available())(
     using model = provider()
     await using t = await setup(model.url)
     const first = await t.run(["--sandbox-allow-host", "pypi.org", "--sandbox-allow-host", "*.pypi.org", "do x"])
-    expect(first.stderr).toBe("")
+    // Windows adds one note, about the names of hosts.
+    expect(first.stderr.replace(/^Note: on Windows, .*\r?\n/, "")).toBe("")
     expect(first.code).toBe(0)
     const sessionID = JSON.parse(first.stdout.split("\n")[0]!).sessionID as string
     const exported = JSON.parse((await t.cli(["export", sessionID])).stdout)
@@ -300,10 +302,11 @@ test.skipIf(!Sandbox.available())(
     const escaped = path.join(outside.path, "file")
     await Bun.write(path.join(t.extra, "secret.txt"), "hidden-value")
     // In a file, so that only the sandbox can stop it: the text of a command is checked before it starts.
+    const slashed = (file: string) => file.replaceAll("\\", "/")
     const probe = [
-      `cat ${t.extra}/secret.txt`,
+      `cat ${slashed(t.extra)}/secret.txt`,
       `(exec 3<>/dev/tcp/127.0.0.1/${host.port}) 2>/dev/null && echo net-open || echo net-closed`,
-      `touch ${escaped} 2>/dev/null && echo write-open || echo write-closed`,
+      `touch ${slashed(escaped)} 2>/dev/null && echo write-open || echo write-closed`,
       "echo inside > inside.txt && cat inside.txt",
       'echo "worker=$SCIENTIST_WORKER"; campaign 2>/dev/null',
     ].join("\n")
@@ -345,7 +348,7 @@ test.skipIf(!Sandbox.available())(
     expect(alone.some((request) => offered(request).includes("bash"))).toBe(true)
     expect(alone.flatMap(offered)).not.toContain("task")
   },
-  90_000,
+  process.platform === "win32" ? 180_000 : 90_000,
 )
 
 describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts", () => {
@@ -417,7 +420,20 @@ describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts",
     RunPaths.set({ hosts: ["pypi.org"] })
     const listed = Sandbox.plan(input)
     const none = Sandbox.plan({ ...input, options: { enabled: true, network: "deny" } })
+    // Windows keeps the rules in a file that goes away with the plan.
+    const rules = [open, listed, none]
+      .filter((plan) => plan.backend === "mxc")
+      .map((plan) => JSON.parse(readFileSync(path.join(plan.temporary!, "openscience-launch.json"), "utf8")).policy)
     for (const plan of [open, listed, none]) Sandbox.cleanup(plan)
+    if (open.backend === "mxc") {
+      // With a proxy, MXC closes everything else.
+      expect(rules.map((rule) => [rule.network, Boolean(rule.proxy)])).toEqual([
+        [true, false],
+        [expect.any(Boolean), true],
+        [false, false],
+      ])
+      return
+    }
     const text = (plan: Sandbox.Plan) => plan.args!.join(" ")
     const full = (plan: Sandbox.Plan) =>
       plan.backend === "seatbelt" ? text(plan).includes("(allow network*)") : !text(plan).includes("--unshare-net")
@@ -436,15 +452,15 @@ describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts",
       return { refused: "no" }
     })
     EgressRuntime.stop()
-    const route = EgressRuntime.route("bubblewrap")
-    if (route.kind !== "socket") throw new Error("expected a socket")
+    const route = EgressRuntime.route(process.platform === "win32" ? "mxc" : "bubblewrap")
+    const login = route.kind === "port" ? `Proxy-Authorization: Basic ${btoa(`os:${route.secret}`)}\r\n` : ""
     try {
       const done = Promise.withResolvers<void>()
-      const client = await Bun.connect({
-        unix: path.join(route.folder, "proxy.sock"),
-        socket: { data() {}, close: () => done.resolve(), error: () => done.resolve() },
-      })
-      client.write("CONNECT pypi.org:443 HTTP/1.1\r\n\r\n")
+      const socket = { data() {}, close: () => done.resolve(), error: () => done.resolve() }
+      const client = await (route.kind === "socket"
+        ? Bun.connect({ unix: path.join(route.folder, "proxy.sock"), socket })
+        : Bun.connect({ hostname: "127.0.0.1", port: route.port, socket }))
+      client.write(`CONNECT pypi.org:443 HTTP/1.1\r\n${login}\r\n`)
       await done.promise
       expect(seen.at(-1)).toEqual(["pypi.org", 443, RunPaths.hosts()])
     } finally {
@@ -454,10 +470,8 @@ describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts",
   })
 })
 
-test("Windows refuses the flags, and no flag records nothing", () => {
-  expect(() => takeRunPaths({ sandboxAllowHost: "pypi.org" }, "win32")).toThrow("--sandbox-allow-host")
-  expect(() => takeRunPaths({ sandboxHide: os.tmpdir() }, "win32")).toThrow("--sandbox-hide")
-  takeRunPaths({}, "win32")
+test("no flag records nothing", () => {
+  takeRunPaths({})
   expect(RunPaths.active()).toBe(false)
 })
 

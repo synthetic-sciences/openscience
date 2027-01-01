@@ -68,6 +68,7 @@ import {
   SKILL_PREFERENCES_EVENT,
 } from "@/atlas/skill-permissions"
 import { DialogSettings } from "./dialog-settings"
+import { settingsApi } from "./settings/api"
 import { WorkingFolderChip, type WorkingRootChoice } from "./working-folder"
 import "./prompt-input.css"
 import {
@@ -307,6 +308,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     async (projectID) => ({ projectID, value: await loadResearchAccess(projectID) }),
   )
   const [researchAccessSaving, setResearchAccessSaving] = createSignal(false)
+  // Windows: no command can start until a Git Bash that works in the sandbox is there.
+  // A signal, not a resource: the check can take seconds, and the composer must not wait for it.
+  const [needsShell, setNeedsShell] = createSignal(false)
+  const checkShell = () =>
+    settingsApi<{ shell?: { ok: boolean } }>(globalSDK.url, platform.fetch ?? fetch, "/settings/sandbox")
+      .then((value) => setNeedsShell(value.shell?.ok === false))
+      .catch(() => {})
+  onMount(() => void checkShell())
   // Where a not-yet-created session will work; the chip sends it with create.
   const [pendingWorkingRoot, setPendingWorkingRoot] = createSignal<WorkingRootChoice>(undefined)
   const currentResearchAccess = () => {
@@ -3004,6 +3013,26 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             }}
           >
             {local.model.list().length ? "Choose model" : "Set up model"}
+          </button>
+        </div>
+      </Show>
+      <Show when={needsShell() && selectedResearchAccess() !== "full"}>
+        <div class="workspace-composer__setup" role="alert" data-tone="warning">
+          <span>
+            <strong>Commands cannot start yet</strong>
+            <small>The sandbox on Windows needs its own Git Bash. Set it up once.</small>
+          </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              const trigger = event.currentTarget
+              dialog.show(
+                () => <DialogSettings initial="sandbox" returnFocus={trigger} />,
+                () => void checkShell(),
+              )
+            }}
+          >
+            Set up
           </button>
         </div>
       </Show>

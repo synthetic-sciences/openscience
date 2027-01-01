@@ -28,7 +28,9 @@ export namespace Deliverables {
   // before a candidate means it is the tail of a Windows or UNC path the
   // request spelled out in full; reporting the bare file name made the
   // checklist demand `fit.csv` in the project root instead.
-  const PATH = new RegExp(`(?<![\\w@.\\-…/\\\\])(/?(?:[\\w.-]+/)*[\\w.-]+\\.(?:${EXTENSIONS}))(?![\\w/])`, "gi")
+  // "~/x.json" and "$HOME/x.json" are not in the project: without its start,
+  // such a path would name another file.
+  const PATH = new RegExp(`(?<![\\w@.\\-…/\\\\~$}])(/?(?:[\\w.-]+/)*[\\w.-]+\\.(?:${EXTENSIONS}))(?![\\w/])`, "gi")
   // The span between the verb and its preposition routinely contains the file
   // name, so it cannot exclude dots: "Write /app/out.json as a JSON object".
   const INTENT =
@@ -62,8 +64,10 @@ export namespace Deliverables {
   // artifacts are X and Y" owe X as surely as "write X" does. A participle
   // counts only with a preposition toward the path: "packets generated from
   // the model" describes inputs.
+  // "Show me the exact output of each" and "show the output: ..." ask for text
+  // in the answer; there "output" is no verb.
   const PRODUCES =
-    /\b(?:write|save|store|export|output|produce|create|emit|dump|generate|deliver|submit|edit|modify|repair|fix|place|put|(?:written|saved|stored|exported|placed|submitted|delivered|dumped|emitted)\s+(?:to|in|at|as|under|into)|(?:artifacts?|deliverables?|outputs?|submissions?)\s+(?:is|are))\b/gi
+    /\b(?:write|save|store|export|(?<!\b(?:show|print|paste|display|give|tell)\b[^.\n]{0,30})output(?!\s+of\b)|produce|create|emit|dump|generate|deliver|submit|edit|modify|repair|fix|place|put|(?:written|saved|stored|exported|placed|submitted|delivered|dumped|emitted)\s+(?:to|in|at|as|under|into)|(?:artifacts?|deliverables?|outputs?|submissions?)\s+(?:is|are))\b/gi
   /** A code deliverable is usually named before the verb that governs it:
    * "`solver.py`, which is the file you must edit", "Only `x.py` may be
    * modified". A short window after the path catches those. */
@@ -78,7 +82,7 @@ export namespace Deliverables {
   const DIRECTORY =
     /\b(?:inside|in|into|under|within|to|at)\s+[`"']?((?:\/|~\/|\.\/)?(?:[\w.-]+\/)+)[`"']?(?=[\s.,;:)]|$)/i
   const PLACEHOLDER_PATH =
-    /^(?:\/|\.{1,2}\/)?(?:path|absolute|your|some|a)\/|\/path\/to\/|^<|[<{]|(?:^|\/)(?:\.{3,}|…)(?:\/|$)/i
+    /^~\/|^(?:\/|\.{1,2}\/)?(?:path|absolute|your|some|a)\/|\/path\/to\/|^<|[<{]|(?:^|\/)(?:\.{3,}|…)(?:\/|$)/i
   // Task statements are usually sectioned rather than sentenced: a heading or
   // lead-in ("You are given:", "Create:") governs the bullet list under it, and
   // the bullets carry no verb of their own.

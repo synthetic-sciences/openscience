@@ -15,7 +15,7 @@ type KernelEnvironment = {
   sandbox: {
     requested: boolean
     enforced: boolean
-    backend: "seatbelt" | "bubblewrap" | "none"
+    backend: "seatbelt" | "bubblewrap" | "mxc" | "none"
     network: "allow" | "deny" | "allowlist"
     platform: string
     available: boolean

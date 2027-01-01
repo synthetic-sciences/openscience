@@ -204,9 +204,18 @@ jobs:
       workflow_source: ${{ steps.version.outputs.workflow_source }}
       windows_signing: ${{ steps.credentials.outputs.windows_signing }}
 
+  wxc-exec:
+    name: Build wxc-exec
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mxc-build.yml
+    with:
+      build-only: true
+
   build-cli:
     name: Build native CLI
-    needs: version
+    needs: [version, wxc-exec]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -224,10 +233,16 @@ jobs:
             backend/cli/dist
             frontend/workspace/dist/version.json
           key: cli-build-${{ needs.version.outputs.version }}-${{ needs.version.outputs.artifact_source }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: wxc-exec
+          path: ${{ runner.temp }}/wxc
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: ./backend/cli/script/build.ts
         env:
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ runner.temp }}/wxc/wxc-exec.exe
           OPENSCIENCE_VERSION: ${{ needs.version.outputs.version }}
           OPENSCIENCE_RELEASE: ${{ needs.version.outputs.release }}
           OPENSCIENCE_ARTIFACT_SOURCE: ${{ needs.version.outputs.artifact_source }}
@@ -864,17 +879,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           # electron-builder does not traverse resources/sidecar when signing the app.
-          # Sign the verified source binary before it is copied into the installer.
+          # Sign the verified source binaries before they are copied into the installer.
+          $files = $env:OPENSCIENCE_DESKTOP_SIDECAR, (Join-Path (Split-Path $env:OPENSCIENCE_DESKTOP_SIDECAR) 'wxc-exec.exe')
           Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -Repository PSGallery -Scope CurrentUser
           Invoke-TrustedSigning `
             -Endpoint $env:WINDOWS_SIGNING_ENDPOINT `
             -CodeSigningAccountName $env:WINDOWS_SIGNING_ACCOUNT `
             -CertificateProfileName $env:WINDOWS_SIGNING_PROFILE `
-            -Files $env:OPENSCIENCE_DESKTOP_SIDECAR `
+            -Files ($files -join ',') `
             -FileDigest SHA256 `
             -TimestampRfc3161 'http://timestamp.acs.microsoft.com' `
             -TimestampDigest SHA256
-          & ./tooling/repo/verify-windows-signatures.ps1 -Files $env:OPENSCIENCE_DESKTOP_SIDECAR -Publisher $env:WINDOWS_SIGNING_PUBLISHER
+          & ./tooling/repo/verify-windows-signatures.ps1 -Files $files -Publisher $env:WINDOWS_SIGNING_PUBLISHER
       - name: Make sidecar executable
         if: steps.existing.outputs.found != 'true' && matrix.target != 'win'
         shell: bash

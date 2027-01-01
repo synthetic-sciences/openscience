@@ -119,7 +119,7 @@ describe.skipIf(backend === "none")("sandboxed commands with a list of hosts", (
     })
   })
 
-  test("do not have the helper as a child", async () => {
+  test.skipIf(backend === "mxc")("do not have the helper as a child", async () => {
     // A program that waits for any child would otherwise wait for the helper.
     const result = await run(`python3 -c 'import os
 try: os.wait()
@@ -141,8 +141,11 @@ except ChildProcessError: print("no child")'`)
         .split("\n")
         .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
     )
-    for (const name of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"])
-      expect(env[name]).toMatch(/^http:\/\/(os:[\w-]+@)?127\.0\.0\.1:\d+$/)
+    // MXC sets the proxy itself, and Windows knows one spelling of a name only.
+    const names = backend === "mxc" ? [] : ["http_proxy", "https_proxy"]
+    for (const name of ["HTTP_PROXY", "HTTPS_PROXY", ...names])
+      expect(env[name]).toMatch(/^http:\/\/(os:[\w-]+@)?127\.0\.0\.1:\d+\/?$/)
+    if (backend === "mxc") return expect(env.NO_PROXY ?? "").toBe("")
     expect([env.ALL_PROXY, env.all_proxy]).toEqual(["", ""])
     // A server that the command starts itself stays reachable for it.
     expect([env.NO_PROXY, env.no_proxy]).toEqual(["localhost,127.0.0.1,::1", "localhost,127.0.0.1,::1"])
@@ -221,7 +224,7 @@ except ChildProcessError: print("no child")'`)
         (file) => fs.statSync(file).isFile() && fs.readFileSync(file, "utf8").includes("s3cret"),
       )
       expect(planned.args).toContain(holder)
-      expect(fs.statSync(holder!).mode & 0o777).toBe(0o600)
+      if (backend !== "mxc") expect(fs.statSync(holder!).mode & 0o777).toBe(0o600)
     } finally {
       route.mockRestore()
       Sandbox.cleanup(planned)

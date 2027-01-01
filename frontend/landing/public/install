@@ -407,6 +407,10 @@ download_and_install() {
     fi
     mv "$tmp_dir/$bin_name" "$INSTALL_DIR"
     chmod 755 "${INSTALL_DIR}/${bin_name}"
+    # Starts commands in the Windows sandbox; openscience.exe looks for it beside itself.
+    if [ -f "$tmp_dir/wxc-exec.exe" ]; then
+        mv "$tmp_dir/wxc-exec.exe" "$INSTALL_DIR"
+    fi
     rm -rf "$tmp_dir"
 }
 

@@ -81,7 +81,7 @@ describe("RunPaths", () => {
 
   test("no program is started from a writable folder, which an earlier run may have filled", async () => {
     await using t = await tree()
-    const tool = t.at("run/bin/run-paths-tool")
+    const tool = t.at(`run/bin/run-paths-tool${process.platform === "win32" ? ".cmd" : ""}`)
     fs.mkdirSync(path.dirname(tool))
     fs.writeFileSync(tool, "#!/bin/sh\n", { mode: 0o755 })
     const original = process.env.PATH

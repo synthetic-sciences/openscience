@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test"
+import { fileURLToPath } from "node:url"
 import { tmpdir } from "../fixture/fixture"
+import { scriptRuntime } from "../fixture/script-program"
 import { spawn } from "../fixture/spawn"
 
 test("inspect reports capabilities from a real local MCP server", async () => {
   await using tmp = await tmpdir()
   const runner = `${tmp.path}/inspect.ts`
-  const server = new URL("../fixture/mcp-capabilities.mjs", import.meta.url).pathname
+  const server = fileURLToPath(new URL("../fixture/mcp-capabilities.mjs", import.meta.url))
 
   await Bun.write(
     `${tmp.path}/openscience.json`,
@@ -13,7 +15,7 @@ test("inspect reports capabilities from a real local MCP server", async () => {
       mcp: {
         capabilities: {
           type: "local",
-          command: [process.execPath, server],
+          command: [scriptRuntime, server],
         },
       },
     }),
@@ -72,7 +74,7 @@ test("an in-flight MCP tool request blocks update until its response is settled"
   const runner = `${tmp.path}/request-quiescence.ts`
   const ready = `${tmp.path}/request-ready`
   const release = `${tmp.path}/request-release`
-  const server = new URL("../fixture/mcp-capabilities.mjs", import.meta.url).pathname
+  const server = fileURLToPath(new URL("../fixture/mcp-capabilities.mjs", import.meta.url))
 
   await Bun.write(
     `${tmp.path}/openscience.json`,
@@ -80,7 +82,7 @@ test("an in-flight MCP tool request blocks update until its response is settled"
       mcp: {
         blocking: {
           type: "local",
-          command: [process.execPath, server],
+          command: [scriptRuntime, server],
           environment: {
             OPENSCIENCE_MCP_REQUEST_READY: ready,
             OPENSCIENCE_MCP_REQUEST_RELEASE: release,
@@ -152,7 +154,7 @@ posixTest("local MCP disposal reaps a direct child that starts a new session", a
   await using tmp = await tmpdir()
   const runner = `${tmp.path}/dispose-descendant.ts`
   const marker = `${tmp.path}/mcp-descendant.pid`
-  const server = new URL("../fixture/mcp-descendant.mjs", import.meta.url).pathname
+  const server = fileURLToPath(new URL("../fixture/mcp-descendant.mjs", import.meta.url))
 
   await Bun.write(
     `${tmp.path}/openscience.json`,
@@ -160,7 +162,7 @@ posixTest("local MCP disposal reaps a direct child that starts a new session", a
       mcp: {
         descendant: {
           type: "local",
-          command: [process.execPath, server],
+          command: [scriptRuntime, server],
           environment: { OPENSCIENCE_MCP_DESCENDANT_MARKER: marker },
         },
       },

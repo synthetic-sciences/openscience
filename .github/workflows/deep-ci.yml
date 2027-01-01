@@ -213,3 +213,7 @@ jobs:
         shell: bash
         working-directory: backend/cli
         run: ${{ matrix.command }}
+
+  windows-sandbox:
+    name: Windows sandbox
+    uses: ./.github/workflows/mxc-build.yml

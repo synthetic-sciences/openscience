@@ -29,7 +29,7 @@ interface SandboxConfig {
 }
 interface Status {
   platform: string
-  backend: "seatbelt" | "bubblewrap" | "none"
+  backend: "seatbelt" | "bubblewrap" | "mxc" | "none"
   available: boolean
   readIsolation?: "grant_only" | "unavailable"
   networkIsolation?: "deny_all" | "unavailable"
@@ -39,6 +39,10 @@ interface Status {
 interface Payload {
   config: SandboxConfig
   status: Status
+  /** Windows only: whether commands of the agent can start. */
+  shell?: { ok: boolean; reason?: string }
+  /** Windows only: what weakens the sandbox on this computer. */
+  warning?: string
 }
 interface Check {
   name: string
@@ -75,6 +79,7 @@ const Sandbox: Component = () => {
   const [saving, setSaving] = createSignal(false)
   const [test, setTest] = createSignal<SelfTest>()
   const [testing, setTesting] = createSignal(false)
+  const [settingUp, setSettingUp] = createSignal(false)
   const [newPath, setNewPath] = createSignal("")
   const [showBackendDetails, setShowBackendDetails] = createSignal(false)
   const [showPathEditor, setShowPathEditor] = createSignal(false)
@@ -94,6 +99,8 @@ const Sandbox: Component = () => {
       requireProjectTrust: false,
     }
   const status = () => data()?.status
+  /** Windows: no command can start until a Git Bash that works in the sandbox is there. */
+  const needsShell = () => config().enabled !== false && data()?.shell?.ok === false
   const unavailable = () => data.loading || !!data.error
   const busy = (key: WriteKey) => busyKeys().has(key)
   const setKeyBusy = (key: WriteKey, value: boolean) => {
@@ -105,13 +112,13 @@ const Sandbox: Component = () => {
     })
   }
   // Older running servers may omit the two explicit capability fields while
-  // still reporting a supported native backend. Seatbelt and bubblewrap have
+  // still reporting a supported native backend. Every backend has
   // fixed grant-only / deny-all semantics, so keep the UI truthful across the
   // rolling frontend/backend upgrade instead of labelling an active backend
   // unavailable or presenting its forced Deny policy as configurable.
   const nativeBackendActive = () => {
     const current = status()
-    return !!current?.available && (current.backend === "seatbelt" || current.backend === "bubblewrap")
+    return !!current?.available && current.backend !== "none"
   }
   const grantOnlyEnforced = () => {
     const capability = status()?.readIsolation
@@ -176,11 +183,26 @@ const Sandbox: Component = () => {
     }
   }
 
+  const setUp = async () => {
+    if (settingUp()) return
+    setSettingUp(true)
+    try {
+      mutate(await call<Payload>("/setup", { method: "POST" }))
+    } catch (err) {
+      showToast({ title: "Git Bash was not set up", description: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setSettingUp(false)
+    }
+  }
+
   const addPath = () => {
     const p = newPath().trim()
     if (!p) return
-    if (!p.startsWith("/")) {
-      showToast({ title: "Use an absolute path", description: "Extra writable paths must start with /." })
+    if (!/^(\/|[a-z]:[\\/])/i.test(p)) {
+      showToast({
+        title: "Use an absolute path",
+        description: "Extra writable paths must start with / or a drive, such as C:\\.",
+      })
       return
     }
     const next = [...(config().allowWrite ?? [])]
@@ -226,6 +248,40 @@ const Sandbox: Component = () => {
               </Show>
             }
           >
+            <Show when={needsShell()}>
+              <Section title="Git Bash">
+                <div class="settings-card settings-preferences-card">
+                  <div class="settings-row settings-sandbox-control-row" role="alert" data-tone="warning">
+                    <div class="settings-row-copy">
+                      <strong>Commands cannot start yet</strong>
+                      <span>
+                        They need a Git Bash that works in the sandbox. This downloads one of 70 MB, which only
+                        OpenScience uses.
+                      </span>
+                    </div>
+                    <Button size="small" variant="primary" disabled={settingUp()} onClick={setUp}>
+                      {settingUp() ? "Setting up…" : "Set up"}
+                    </Button>
+                  </div>
+                </div>
+              </Section>
+            </Show>
+
+            <Show when={config().enabled !== false && data()?.warning}>
+              {(warning) => (
+                <Section title="Warning">
+                  <div class="settings-card settings-preferences-card">
+                    <div class="settings-row settings-sandbox-control-row" role="alert" data-tone="warning">
+                      <div class="settings-row-copy">
+                        <strong>The sandbox is weaker on this computer</strong>
+                        <span>{warning()}</span>
+                      </div>
+                    </div>
+                  </div>
+                </Section>
+              )}
+            </Show>
+
             <Section
               title="Protection"
               description={
@@ -286,8 +342,11 @@ const Sandbox: Component = () => {
                             </button>
                           </span>
                         </span>
-                        <span class="settings-preference-status" data-tone={s().available ? undefined : "warning"}>
-                          {s().available ? "Available" : "Unavailable"}
+                        <span
+                          class="settings-preference-status"
+                          data-tone={s().available && !needsShell() ? undefined : "warning"}
+                        >
+                          {!s().available ? "Unavailable" : needsShell() ? "Setup needed" : "Available"}
                         </span>
                       </div>
                       <Show when={showBackendDetails()}>
@@ -340,8 +399,8 @@ const Sandbox: Component = () => {
                       <strong>Require project trust</strong>
                       <span>
                         {config().requireProjectTrust === true
-                          ? "Every project must be trusted before it can start terminals, kernels, or local jobs."
-                          : "Sandboxed terminals, kernels, and local jobs can run immediately. Remote jobs, kernel environment changes, project extensions, and unsandboxed execution still require trust."}
+                          ? "Every project must be trusted before the agent can run shell commands, kernels, or local jobs."
+                          : "Sandboxed shell commands, kernels, and local jobs can run immediately. Remote jobs, kernel environment changes, project extensions, and unsandboxed execution still require trust."}
                       </span>
                     </div>
                     <Switch

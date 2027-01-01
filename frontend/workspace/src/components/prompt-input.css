@@ -24,6 +24,10 @@
   line-height: 17px;
 }
 
+.workspace-composer__setup[data-tone="warning"] strong {
+  color: var(--color-text-warning);
+}
+
 .workspace-composer__setup small {
   overflow: hidden;
   color: var(--color-text-muted);

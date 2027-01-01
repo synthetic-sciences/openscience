@@ -111,7 +111,8 @@ function activate(command: string, runtime: Awaited<ReturnType<typeof ManagedEnv
   if (!runtime.env?.CONDA_PREFIX || !runtime.env.PATH)
     throw new Error("Managed capability environment did not expose runtime paths")
   if (process.platform === "win32")
-    return `set "CONDA_PREFIX=${runtime.env.CONDA_PREFIX}"\r\nset "PATH=${runtime.env.PATH}"\r\n${command}`
+    // Jobs run in Git Bash, whose PATH has another form.
+    return `export CONDA_PREFIX=${quote(runtime.env.CONDA_PREFIX)}\nPATH=$(cygpath -up ${quote(runtime.env.PATH)}):$PATH || exit $?; export PATH\n${command}`
   return `export CONDA_PREFIX=${quote(runtime.env.CONDA_PREFIX)}\nexport PATH=${quote(runtime.env.PATH)}\n${command}`
 }
 export namespace CapabilityRegistry {

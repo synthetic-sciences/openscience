@@ -52,11 +52,15 @@ export namespace GitGuard {
   /** Whether command output shows a write to git's settings being refused.
    * `context` is the command and its folder: after `cd .git/hooks`, the error
    * names only the file. */
-  export function refused(output: string, context: string) {
+  export function refused(output: string, context: string, platform = process.platform) {
     const git = /(^|[^\w.-])\.git(?![\w.-])/
     return output
       .split("\n")
-      .filter((line) => /Read-only file system|Device or resource busy|Operation not permitted/.test(line))
+      .filter(
+        (line) =>
+          /Read-only file system|Device or resource busy|Operation not permitted/.test(line) ||
+          (platform === "win32" && line.includes("Permission denied")),
+      )
       .some((line) => {
         if (git.test(line)) return true
         const absolute = /(^|[\s'"])\//.test(line.replace(/^\S+: line \d+: /, ""))

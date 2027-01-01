@@ -1,0 +1,121 @@
+# Builds wxc-exec.exe, which starts commands in the Windows sandbox, from
+# Microsoft's source without its telemetry component, and runs the live sandbox
+# tests with it unless its caller declines. The workflows that build OpenScience call this one and take the
+# program from its artifact.
+name: Build wxc-exec
+
+on:
+  workflow_call:
+    inputs:
+      build-only:
+        description: "Leave out the live tests. A release does: Deep CI runs them."
+        type: boolean
+        default: false
+  workflow_dispatch:
+  pull_request:
+    # What decides on Windows how a command starts and what it may do.
+    paths:
+      - ".github/workflows/mxc-build.yml"
+      - "backend/cli/src/sandbox/**"
+      - "backend/cli/src/shell/**"
+      - "backend/cli/src/process/**"
+      - "backend/cli/src/mcp/**"
+      - "backend/cli/src/pty/**"
+      - "backend/cli/test/sandbox/**"
+
+permissions:
+  contents: read
+
+env:
+  MXC_COMMIT: 6ed7dd96129b1acce9abcf612a353e5ef93cf20c # v1.3.0
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microsoft/mxc
+          ref: ${{ env.MXC_COMMIT }}
+          persist-credentials: false
+      - name: Build without telemetry
+        shell: bash
+        working-directory: src
+        run: |
+          # Without this file, a release build has no address to send events to.
+          rm -r mxc-sdk/resources/telemetry-component
+          cargo build --locked --release --target x86_64-pc-windows-msvc --no-default-features -p wxc
+          mapfile -t providers < <(find target -name provider_def.rs)
+          test "${#providers[@]}" -gt 0
+          cat "${providers[@]}"
+          ! grep -qi "group_id" "${providers[@]}"
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir out
+          cp src/target/x86_64-pc-windows-msvc/release/wxc-exec.exe out/
+          cp LICENSE.md out/wxc-exec.LICENSE.md
+          cd out && sha256sum -- * | tee SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: wxc-exec
+          path: out
+          if-no-files-found: error
+  test:
+    needs: build
+    if: ${{ !inputs.build-only }}
+    # MXC does not run on Windows Server.
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sandbox, options-and-git]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: wxc-exec
+          path: wxc
+      # OpenScience for Windows is x64, so this machine emulates it.
+      - name: Get Bun for x64
+        shell: bash
+        run: |
+          version=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' package.json)
+          mkdir -p "$RUNNER_TEMP/bun" && cd "$RUNNER_TEMP/bun"
+          curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v$version/bun-windows-x64-baseline.zip"
+          curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v$version/SHASUMS256.txt"
+          grep ' bun-windows-x64-baseline.zip$' SHASUMS256.txt | sha256sum -c
+          # This machine has no unzip.
+          /c/Windows/System32/tar.exe -xf bun-windows-x64-baseline.zip
+          cygpath -w "$PWD/bun-windows-x64-baseline" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        shell: bash
+        run: bun install --frozen-lockfile
+      - name: Run the tests
+        shell: bash
+        working-directory: backend/cli
+        env:
+          OPENSCIENCE_WXC_EXEC_PATH: ${{ github.workspace }}\wxc\wxc-exec.exe
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = sandbox ]; then
+            bun test --timeout 30000 test/sandbox/mxc.test.ts test/sandbox/mxc-live.test.ts test/shell \
+              test/process/host-programs.test.ts test/process/source-runtime-args.test.ts \
+              test/process/windows-job.test.ts test/process/windows-launcher-bootstrap.test.ts \
+              test/project/terminal-startup.test.ts test/mcp/empty-command.test.ts test/mcp/inspect.test.ts \
+              test/mcp/sandbox-unavailable.test.ts test/mcp/tools-cache.test.ts
+            exit
+          fi
+          # The Git of this machine does not work in the sandbox yet.
+          bun run src/index.ts sandbox setup
+          OPENSCIENCE_GIT_BASH_PATH=$(cygpath -w ~/.openscience/git/*/bin/bash.exe)
+          export OPENSCIENCE_GIT_BASH_PATH
+          bun test --timeout 60000 test/sandbox/git-guard.test.ts test/sandbox/git-identity.test.ts \
+            test/sandbox/run-paths.test.ts test/sandbox/run-paths-record.test.ts test/sandbox/host-path.test.ts \
+            test/sandbox/egress-sandbox.test.ts test/file/artifacts.test.ts test/server/github-publication.test.ts \
+            test/compute/modal-plan.test.ts test/compute/ssh-plan.test.ts \
+            test/science/capability-validation.test.ts test/tool/bash-login.test.ts

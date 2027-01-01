@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import os from "node:os"
 import path from "node:path"
 import { OpenScience } from "../src/openscience"
+import { GitIdentity } from "../src/sandbox/git-identity"
 import { ToolOutputPath } from "../src/tool/tool-output-path"
 
 test("structured credentials are redacted before registered secret substrings", () => {
@@ -257,7 +258,7 @@ test("Windows subprocess filtering preserves BYOK routing policy under case vari
 test("kernel subprocesses cannot fall back to host Git config or credential prompts", () => {
   const env = OpenScience.kernelEnv({ PATH: "/usr/bin", HOME: "/home/researcher" })
   expect(env.GIT_CONFIG_NOSYSTEM).toBe("1")
-  expect(env.GIT_CONFIG_GLOBAL).toBe(os.devNull)
+  expect(env.GIT_CONFIG_GLOBAL).toBe(GitIdentity.NONE)
   expect(env.GIT_TERMINAL_PROMPT).toBe("0")
 })
 

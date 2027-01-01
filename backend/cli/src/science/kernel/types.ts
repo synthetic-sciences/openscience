@@ -1,3 +1,4 @@
+import { SANDBOX_BACKENDS } from "@/sandbox/backend"
 import z from "zod"
 
 /**
@@ -36,7 +37,7 @@ export const KernelEnvironment = z.object({
   sandbox: z.object({
     requested: z.boolean(),
     enforced: z.boolean(),
-    backend: z.enum(["seatbelt", "bubblewrap", "none"]),
+    backend: z.enum(SANDBOX_BACKENDS),
     network: z.enum(["allow", "deny", "allowlist"]),
     platform: z.string(),
     available: z.boolean(),
