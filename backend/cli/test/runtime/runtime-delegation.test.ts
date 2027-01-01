@@ -237,6 +237,85 @@ for (const cancellation of ["runtime", "session", "runtime-shell"] as const) {
   }, 30_000)
 }
 
+test("Stop reaches a background worker when the main turn has ended", async () => {
+  let leadRequests = 0
+  let childStarted = false
+  let childStopped = false
+  using provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = (await request.json()) as { tools?: Array<{ function?: { name?: string } }> }
+      if (body.tools?.some((tool) => tool.function?.name === "task")) {
+        leadRequests++
+        if (leadRequests > 1) return reply()
+        return reply({
+          name: "task",
+          id: "call_background",
+          args: {
+            description: "Read the fixture",
+            prompt: "Read the evidence, then report.",
+            subagent_type: "explore",
+            background: true,
+          },
+        })
+      }
+      if (!body.tools?.length) return reply()
+      childStarted = true
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(chunk({ role: "assistant", content: "Still working." }, null)))
+          },
+          cancel() {
+            childStopped = true
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+  await using tmp = await tmpdir({
+    git: true,
+    config: { ...stressProviderConfig(`${provider.url.origin}/v1`), permission: { "*": "allow" } },
+  })
+  await Instance.provide({
+    directory: tmp.path,
+    init: trustProject,
+    fn: async () => {
+      const lead = await Session.create({
+        title: "Background stop fixture",
+        permission: [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      using api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => Server.App().fetch(request) })
+      await SessionPrompt.prompt({
+        sessionID: lead.id,
+        model,
+        delegation: true,
+        parts: [{ type: "text", text: "Start a background inspection." }],
+      })
+      await until(() => childStarted)
+      const child = (await Session.children(lead.id))[0]!
+      try {
+        expect(SessionPrompt.activeController(lead.id)).toBeUndefined()
+        expect(SessionPrompt.activeController(child.id)?.aborted).toBe(false)
+
+        const url = `${api.url.origin}/session/${lead.id}/abort?directory=${encodeURIComponent(tmp.path)}`
+        expect((await fetch(url, { method: "POST" })).ok).toBe(true)
+
+        await until(() => childStopped && !SessionPrompt.activeController(child.id))
+        // The person stopped the work, so its report starts no new turn.
+        const requests = leadRequests
+        await Bun.sleep(500)
+        expect(leadRequests).toBe(requests)
+      } finally {
+        SessionPrompt.cancel(lead.id)
+        SessionPrompt.cancel(child.id)
+      }
+    },
+  })
+}, 30_000)
+
 test("serial task failures get one redirect after the third error instead of a stop", async () => {
   let requests = 0
   using provider = Bun.serve({

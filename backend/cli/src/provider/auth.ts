@@ -16,14 +16,21 @@ export namespace ProviderAuth {
       map((x) => [x.auth!.provider, x.auth!] as const),
       fromEntries(),
     )
-    const pending = new Map<string, { method: number; label?: string; result: AuthOuathResult; expires: number }>()
-    return { methods, pending }
+    return { methods }
   }
+
+  type Pending = { directory: string; method: number; label?: string; result: AuthOuathResult; expires: number }
+  /** Started sign-ins of every project. A saved credential closes the project
+   * instances, and must not lose a sign-in that waits for its result. */
+  const pending = new Map<string, Pending>()
+  const flow = (providerID: string, flowID?: string) => JSON.stringify([Instance.directory, providerID, flowID])
 
   const state = Instance.state(compute)
 
   export function invalidate() {
     State.clear(Instance.directory, compute)
+    // Their callbacks can belong to project code that is no longer trusted.
+    for (const [key, entry] of pending) if (entry.directory === Instance.directory) pending.delete(key)
   }
 
   export const Method = z
@@ -77,8 +84,9 @@ export namespace ProviderAuth {
       if (method?.type === "oauth") {
         const result = await method.authorize()
         const flowID = input.label ? crypto.randomUUID() : undefined
-        for (const [key, entry] of s.pending) if (entry.expires < Date.now()) s.pending.delete(key)
-        s.pending.set(JSON.stringify([input.providerID, flowID]), {
+        for (const [key, entry] of pending) if (entry.expires < Date.now()) pending.delete(key)
+        pending.set(flow(input.providerID, flowID), {
+          directory: Instance.directory,
           method: input.method,
           label: input.label,
           result,
@@ -102,27 +110,26 @@ export namespace ProviderAuth {
       flowID: z.uuid().optional(),
     }),
     async (input) => {
-      const s = await state()
-      const key = JSON.stringify([input.providerID, input.flowID])
-      const pending = s.pending.get(key)
-      if (!pending || pending.method !== input.method || pending.expires < Date.now())
+      const key = flow(input.providerID, input.flowID)
+      const started = pending.get(key)
+      if (!started || started.method !== input.method || started.expires < Date.now())
         throw new OauthMissing({ providerID: input.providerID })
-      const match = pending.result
+      const match = started.result
       let result
 
       if (match.method === "code") {
         if (!input.code) throw new OauthCodeMissing({ providerID: input.providerID })
-        if (pending.label) s.pending.delete(key)
+        if (started.label) pending.delete(key)
         result = await match.callback(input.code)
       }
 
       if (match.method === "auto") {
-        if (pending.label) s.pending.delete(key)
+        if (started.label) pending.delete(key)
         result = await match.callback()
       }
 
       if (result?.type === "success") {
-        if (pending.label && !("refresh" in result)) throw new OauthCallbackFailed({})
+        if (started.label && !("refresh" in result)) throw new OauthCallbackFailed({})
         if ("key" in result) {
           await Auth.set(input.providerID, {
             type: "api",
@@ -139,8 +146,8 @@ export namespace ProviderAuth {
           if (result.accountId) {
             info.accountId = result.accountId
           }
-          if (pending.label && input.providerID === "openai-codex") {
-            await Auth.changeProfile(input.providerID, { kind: "add", label: pending.label, credential: info })
+          if (started.label && input.providerID === "openai-codex") {
+            await Auth.changeProfile(input.providerID, { kind: "add", label: started.label, credential: info })
           } else {
             await Auth.set(input.providerID, info)
           }

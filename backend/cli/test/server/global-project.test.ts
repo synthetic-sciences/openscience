@@ -4,8 +4,11 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Global } from "../../src/global"
+import { Instance } from "../../src/project/instance"
 import { ManagedProject } from "../../src/project/managed"
 import { Project } from "../../src/project/project"
+import { Sandbox } from "../../src/sandbox/sandbox"
+import { Server } from "../../src/server/server"
 import { GlobalRoutes } from "../../src/server/routes/global"
 import { Storage } from "../../src/storage/storage"
 
@@ -274,4 +277,61 @@ describe("global.project.create", () => {
     const after = new Set(await fs.readdir(path.join(Global.Path.data, "projects")).catch(() => []))
     expect(after).toEqual(before)
   })
+})
+
+describe.skipIf(!Sandbox.available())("a command in a project that was just created", () => {
+  for (const cause of ["the chat is deleted", "a folder is taken back", "trust is taken back"] as const) {
+    test(`stops when ${cause}`, async () => {
+      const source = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-project-source-"))
+      const response = await create({ name: "New", sources: [{ path: source, access: "write" }] })
+      const project = Project.Info.parse(await response.json())
+      created.push(project)
+      const call = async (method: string, route: string, body?: unknown) => {
+        const reply = await Server.internalFetch()(
+          `http://openscience.internal${route}?directory=${encodeURIComponent(project.worktree)}`,
+          {
+            method,
+            headers: { "content-type": "application/json", "x-openscience-project": project.id },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          },
+        )
+        expect(reply.status).toBe(200)
+        return reply.json()
+      }
+      try {
+        const trust = await call("GET", `/project/${project.id}/trust`)
+        await call("PUT", `/project/${project.id}/trust`, { trusted: true, root: trust.root })
+        const session = await call("POST", "/session", {})
+        const lines = async () =>
+          (
+            await Bun.file(path.join(source, "steps"))
+              .text()
+              .catch(() => "")
+          ).length
+        const command = call("POST", `/session/${session.id}/shell`, {
+          agent: "research",
+          model: { providerID: "test", modelID: "test" },
+          command: `printf x >> ${JSON.stringify(path.join(source, "steps"))}; sleep 0.25; `.repeat(40),
+        }).catch(() => undefined)
+        for (let n = 0; n < 200 && (await lines()) < 2; n++) await Bun.sleep(25)
+        expect(await lines()).toBeGreaterThanOrEqual(2)
+
+        if (cause === "the chat is deleted") await call("DELETE", `/session/${session.id}`)
+        if (cause === "trust is taken back") await call("PUT", `/project/${project.id}/trust`, { trusted: false })
+        if (cause === "a folder is taken back") {
+          const { grants } = await call("GET", `/session/${session.id}/filesystem`)
+          const grant = grants.find((item: { path: string }) => item.path.endsWith(path.basename(source)))
+          await call("DELETE", `/session/${session.id}/filesystem/${grant.id}`)
+        }
+
+        const stopped = await lines()
+        await Bun.sleep(1_000)
+        expect(await lines()).toBeLessThanOrEqual(stopped + 1)
+        await command
+      } finally {
+        await Instance.provide({ directory: project.worktree, fn: () => Instance.dispose() })
+        await fs.rm(source, { recursive: true, force: true })
+      }
+    }, 30_000)
+  }
 })

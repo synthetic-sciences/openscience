@@ -7,6 +7,7 @@ import { WorkerSelect } from "../../src/session/worker-select"
 import { WorkerLimit } from "../../src/session/worker-limit"
 import { WorkerRecord } from "../../src/session/worker-record"
 import { Auth } from "../../src/auth"
+import { CredentialTeardown } from "../../src/credentials/teardown"
 import { ProfileUsage } from "../../src/auth/profile-usage"
 import { CodexAuthPlugin, refreshCodexAuth } from "../../src/plugin/codex"
 import { Instance } from "../../src/project/instance"
@@ -211,6 +212,38 @@ test("named device grants are one-use and bound to their own flow and label", as
       expect(await (await request("/openai-codex/profiles")).text()).not.toContain("secret-")
     },
   })
+})
+
+test("a started sign-in survives a saved credential, and only its own project can finish it", async () => {
+  await using tmp = await tmpdir()
+  await using other = await tmpdir()
+  transport((url) => {
+    if (url.endsWith("/usercode")) return Response.json({ device_auth_id: "private", user_code: "code", interval: "1" })
+    if (url.endsWith("/deviceauth/token"))
+      return Response.json({ authorization_code: "code", code_verifier: "verifier" })
+    if (url.endsWith("/oauth/token"))
+      return Response.json({ access_token: "secret", refresh_token: "refresh", expires_in: 3600 })
+    throw new Error("Unexpected request")
+  })
+  const method = await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const methods = (await ProviderAuth.methods())[codex]
+      const method = methods.findIndex((entry) => entry.type === "oauth" && /device|headless/i.test(entry.label))
+      await ProviderAuth.authorize({ providerID: codex, method })
+      return method
+    },
+  })
+  const finish = (directory: string) =>
+    Instance.provide({ directory, fn: () => ProviderAuth.callback({ providerID: codex, method }) })
+
+  // A saved credential closes every open project.
+  await CredentialTeardown.apply({ reason: "auth.set" })
+  expect(Instance.has(tmp.path)).toBe(false)
+
+  await expect(finish(other.path)).rejects.toThrow("ProviderAuthOauthMissing")
+  await finish(tmp.path)
+  expect(await Auth.get(codex)).toMatchObject({ access: "secret" })
 })
 
 test("configuration conflicts reject a switch before storing the supplied key", async () => {

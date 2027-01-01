@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
+import { UpdatesSettingsRoutes } from "../../src/server/routes/settings/updates"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionPrompt } from "../../src/session/prompt"
 import { tmpdir, trustProject } from "../fixture/fixture"
@@ -148,3 +149,80 @@ test("a restart pauses a running turn under a named reason and the next boot con
     for (const writer of open) await writer.close().catch(() => undefined)
   }
 }, 30_000)
+
+for (const failure of ["the restart fails", "the update is no longer ready"] as const) {
+  test(`a paused turn continues at once when ${failure}`, async () => {
+    const open: WritableStreamDefaultWriter<Uint8Array>[] = []
+    let mainRequests = 0
+    using server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const route = new URL(request.url).pathname
+        if (route === "/update") {
+          if (request.method === "POST") return Response.json({ error: "The bundle is damaged." }, { status: 500 })
+          return Response.json({ phase: failure === "the restart fails" ? "ready" : "idle", version: "9.9.9" })
+        }
+        const body = JSON.stringify(await request.json())
+        if (!body.includes(MARKER)) return immediate("Title")
+        mainRequests += 1
+        return mainRequests === 1 ? stalled(open) : immediate("Picked the task back up.")
+      },
+    })
+    await using tmp = await tmpdir({
+      git: true,
+      config: stressProviderConfig(`http://127.0.0.1:${server.port}/v1`),
+    })
+    const previous = {
+      url: process.env.OPENSCIENCE_DESKTOP_UPDATE_URL,
+      token: process.env.OPENSCIENCE_DESKTOP_UPDATE_TOKEN,
+    }
+    process.env.OPENSCIENCE_DESKTOP_UPDATE_URL = `http://127.0.0.1:${server.port}/update`
+    process.env.OPENSCIENCE_DESKTOP_UPDATE_TOKEN = "c".repeat(64)
+    let signal!: () => void
+    const outside = new Promise<void>((resolve) => (signal = resolve)).then(() =>
+      UpdatesSettingsRoutes().request("http://openscience.internal/apply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "now" }),
+      }),
+    )
+    try {
+      await Instance.provide({
+        directory: tmp.path,
+        init: async () => {
+          await trustProject()
+          await Provider.invalidate()
+        },
+        fn: async () => {
+          const session = await Session.create({ title: "Restart refused" })
+          const turn = SessionPrompt.prompt({
+            sessionID: session.id,
+            model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+            agent: "research",
+            delegation: false,
+            system: MARKER,
+            parts: [{ type: "text", text: "Write the analysis." }],
+          })
+          await pendingToolPart(session.id)
+          signal()
+          expect((await outside).status).toBe(409)
+          await turn
+
+          const answer = async () => (await Session.messages({ sessionID: session.id })).at(-1)!
+          const deadline = Date.now() + 5_000
+          while (Date.now() < deadline && !JSON.stringify((await answer()).parts).includes("Picked the task back up"))
+            await Bun.sleep(25)
+          expect(JSON.stringify((await answer()).parts)).toContain("Picked the task back up")
+          expect(mainRequests).toBe(2)
+        },
+      })
+    } finally {
+      for (const writer of open) await writer.close().catch(() => undefined)
+      if (previous.url === undefined) delete process.env.OPENSCIENCE_DESKTOP_UPDATE_URL
+      else process.env.OPENSCIENCE_DESKTOP_UPDATE_URL = previous.url
+      if (previous.token === undefined) delete process.env.OPENSCIENCE_DESKTOP_UPDATE_TOKEN
+      else process.env.OPENSCIENCE_DESKTOP_UPDATE_TOKEN = previous.token
+    }
+  }, 30_000)
+}

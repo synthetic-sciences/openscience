@@ -431,6 +431,13 @@ export namespace SessionPrompt {
     return paused
   }
 
+  /** Continue the turns that pauseForRestart stopped, because no restart follows. */
+  export async function resumePaused() {
+    // A tool can need a moment to stop, and its turn cannot continue before.
+    for (let n = 0; n < 600 && activeCount(); n++) await Bun.sleep(100)
+    await Instance.each(() => resumeInterrupted())
+  }
+
   /** Leave an unfinished answer to a message that waited behind a paused turn,
    * the shape resumeInterrupted continues. A paused turn that is itself
    * unfinished already has it. */
