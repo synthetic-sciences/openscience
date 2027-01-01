@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures"
+import { plainEventStream } from "./utils"
 
 test("does not claim the server is lost after one transient health failure", async ({ page, gotoSession }) => {
   let available = false
@@ -27,6 +28,7 @@ test("does not claim the server is lost after one transient health failure", asy
 
 test("reconnects the global event stream after the server connection drops", async ({ page, gotoSession }) => {
   let requests = 0
+  await plainEventStream(page)
   await page.route("**/global/event", async (route) => {
     requests += 1
     if (requests === 1) {
@@ -45,6 +47,7 @@ test("a stalled update stream leaves the draft editable and can reconnect withou
   gotoSession,
 }) => {
   let available = false
+  await plainEventStream(page)
   await page.route("**/global/event", async (route) => {
     if (!available) return route.abort("connectionfailed")
     await route.continue()

@@ -1,9 +1,10 @@
-import { createOpenScienceClient, type Event } from "@synsci/sdk/v2/client"
+import { createOpenScienceClient, type Event, type GlobalEvent } from "@synsci/sdk/v2/client"
 import { createSimpleContext } from "@synsci/ui/context"
 import { createGlobalEmitter } from "@solid-primitives/event-bus"
 import { batch, createSignal, onCleanup } from "solid-js"
 import { usePlatform } from "./platform"
 import { useServer } from "./server"
+import { openEventSocket } from "./event-socket"
 import { consumeReconnectingStream } from "./reconnecting-event-stream"
 
 export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleContext({
@@ -87,7 +88,9 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       reader = controller
       lastEvent = Date.now()
       void consumeReconnectingStream({
-        connect: () => eventSdk.global.event({ signal: controller.signal, sseMaxRetryAttempts: 1 }),
+        connect: async () =>
+          (await openEventSocket<GlobalEvent>({ url: server.url, signal: controller.signal })) ??
+          eventSdk.global.event({ signal: controller.signal, sseMaxRetryAttempts: 1 }),
         signal: controller.signal,
         onDisconnect: interrupted,
         onEvent: async (event) => {

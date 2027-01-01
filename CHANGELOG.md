@@ -20,6 +20,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - An approval card, a question or the Stop button no longer goes away when it appears while the page loads or reconnects. A finished chat no longer looks busy after that.
 - A `/skill` no longer loads again and again without an answer when you use it a second time in a chat, when it fails to load, or when you deny it.
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
+- You can now open more than six OpenScience tabs in one browser. Before, the seventh tab did not open, and no tab could send a message.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.

@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures"
-import { openSettings, sessionHeading } from "./utils"
+import { openSettings, sessionHeading, plainEventStream } from "./utils"
 
 // Exercise the app's real event and settings flows while keeping alerts off the host's lock screen.
 test.beforeEach(async ({ page }) => {
@@ -72,6 +72,7 @@ test("background questions, approvals and completed tasks give private alerts th
     { type: "session.idle", properties: { sessionID } },
   ]
   const gate = Promise.withResolvers<void>()
+  await plainEventStream(page)
   await page.route(
     "**/global/event",
     async (route) => {

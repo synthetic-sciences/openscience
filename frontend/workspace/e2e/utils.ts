@@ -192,3 +192,14 @@ export async function modelRowValue(page: Page, kind: "effort" | "speed") {
   if (kind === "effort") return (await trigger.locator("strong").innerText()).trim()
   return (await trigger.getAttribute("aria-label"))?.includes("Fast mode on") ? "Fast" : "Standard"
 }
+
+/** Make the page read its events as a plain stream, as it does when a WebSocket
+ * cannot open, so that `page.route` can answer for the server. */
+export async function plainEventStream(page: Page) {
+  await page.addInitScript(() => {
+    window.WebSocket = new Proxy(window.WebSocket, {
+      construct: (target, [url, ...rest]) =>
+        new target(String(url).endsWith("/global/event") ? "ws://127.0.0.1:65535" : url, ...rest),
+    })
+  })
+}
