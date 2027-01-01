@@ -20,6 +20,7 @@ import { WindowsJobLauncher } from "../process/windows-job-launcher"
 import { SafeFileIO } from "../file/safe-io"
 import { trial } from "@/sandbox/trial"
 import { HostPrograms } from "@/process/host-programs"
+import { tarProgram } from "@/util/tar"
 
 interface LaunchContext {
   root: string
@@ -1250,7 +1251,7 @@ export namespace LSPServer {
         if (!ok) return
       }
       if (asset.format === "tar") {
-        await $`tar -xf ${archive}`.cwd(Global.Path.bin).quiet().nothrow()
+        await $`${tarProgram()} -xf ${archive}`.cwd(Global.Path.bin).quiet().nothrow()
       }
       await fs.rm(archive, { force: true })
 

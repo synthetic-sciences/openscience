@@ -204,8 +204,10 @@ const records = Instance.state(
   () => ({
     entries: new Map<string, Entry>(),
     starts: new Map<string, Pending>(),
+    closed: false,
   }),
   async (value) => {
+    value.closed = true
     for (const pending of value.starts.values()) pending.ticket.cancelled = true
     for (const entry of value.entries.values()) clearTimeout(entry.idle)
     const stopped = await Promise.allSettled([...value.entries.values()].map(releaseEntry))
@@ -758,17 +760,21 @@ const thrownSummary = (error: unknown) =>
 
 type Handoff = (value: Entry, kernel: Kernel) => void
 
-const entry = async (identity: KernelIdentity, options?: KernelStartOptions, handoff?: Handoff) => {
+/** `opened` is the state of the project when the request came. A request that still
+ * waits when the project closes must not start a process that nobody stops. */
+const entry = async (identity: KernelIdentity, options?: KernelStartOptions, handoff?: Handoff, opened = records()) => {
   const authority = await ExecutionAuthority.require({
     projectID: identity.projectID,
     sessionID: identity.sessionID,
     capability: "kernel",
   })
+  if (opened.closed) throw new KernelStartupCancelled()
   const value = await hydrate(identity)
   if (value.expiring) {
     await value.expiring
-    return entry(identity, options, handoff)
+    return entry(identity, options, handoff, opened)
   }
+  if (opened.closed) throw new KernelStartupCancelled()
   if (value.kernel?.ready && value.authority?.generation === authority.generation) {
     clearTimeout(value.idle)
     value.idle = undefined
@@ -801,6 +807,7 @@ const entry = async (identity: KernelIdentity, options?: KernelStartOptions, han
     records().starts.delete(value.key)
   }
 
+  if (opened.closed) throw new KernelStartupCancelled()
   const ticket: StartTicket = {
     cancelled: false,
     minimumIncarnation: (value.incarnation ?? 0) + 1,
@@ -1004,9 +1011,10 @@ export namespace KernelRuntime {
     options?: ExecuteOptions,
     start?: KernelStartOptions,
   ): Promise<ExecuteResult> {
+    const opened = records()
     const releaseUpdate = await AuthoritySignal.exclusive(async () => UpdateQuiescence.enter("kernel"))
     try {
-      return await executeAdmitted(identity, code, options, start)
+      return await executeAdmitted(identity, code, opened, options, start)
     } finally {
       releaseUpdate()
     }
@@ -1015,6 +1023,7 @@ export namespace KernelRuntime {
   async function executeAdmitted(
     identity: KernelIdentity,
     code: string,
+    opened: ReturnType<typeof records>,
     options?: ExecuteOptions,
     start?: KernelStartOptions,
   ): Promise<ExecuteResult> {
@@ -1064,60 +1073,65 @@ export namespace KernelRuntime {
     running.sequence = running.journal.sequence
     let value: Entry
     try {
-      value = await entry(identity, start, (current, kernel) => {
-        // Reserve immediately so the registry can publish a queued execution;
-        // onStart below replaces this with the actual queue-start boundary.
-        running.startedAt = Date.now()
-        current.lastActivityAt = running.startedAt
-        running.fileRoot = current.environment?.cwd
-        // KernelQueue increments synchronously, so status cannot expose an idle
-        // process between the startup handoff and this request joining the queue.
-        let snapshotArrived!: (vars: Variables | undefined) => void
-        running.snapshot = new Promise((resolve) => (snapshotArrived = resolve))
-        running.promise = kernel.execute(code, {
-          ...options,
-          // Kernels that snapshot after every run (Python) call this once the
-          // result is already on its way; keep the baseline for every actor.
-          onVariables: (vars) => {
-            if (vars && running.generation !== undefined) storeSnapshot(kernel, running.generation, vars)
-            snapshotArrived(vars)
-          },
-          onStart: async () => {
-            // At the head of the queue, before any await: runs start in order.
-            running.generation = (generations.get(kernel) ?? 0) + 1
-            generations.set(kernel, running.generation)
-            running.startedAt = Date.now()
-            current.lastActivityAt = running.startedAt
-            await ExecutionHistory.start(running.journal!, {
-              startedAt: running.startedAt,
-              kernelID: current.key,
-              incarnation: current.incarnation,
-              environment: current.environment ?? kernel.environment ?? null,
-            })
-            // Baseline observation must finish after this cell reaches the head
-            // of the persistent-kernel queue and before its code is sent. Taking
-            // it at enqueue time lets adjacent cells claim each other's files.
-            if (running.fileRoot) {
-              const before = await ExecutionFiles.snapshot(running.fileRoot)
-              running.fileStart = Promise.resolve(before)
-            }
-            const pid = kernel.process?.pid
-            if (pid) {
-              running.metricScope = `execution:${current.key}:${crypto.randomUUID()}`
-              running.metricStart = KernelMetrics.sampleAll(running.metricScope, [pid]).catch(() => undefined)
-            }
-            running.cell = cell(current)
-            current.lastCell = running.cell
-            current.lastActivityAt = Date.now()
-            await options?.onStart?.()
-          },
-        })
-        // Capture after reserving the queue but before its promise continuation
-        // can run. Best-effort git inspection therefore remains pre-execution.
-        // Interpreter cwd may be the session's isolated scratch workspace. Git
-        // state belongs to the owning project, not that transient directory.
-        running.codeState = ProvenanceEnvelope.code()
-      })
+      value = await entry(
+        identity,
+        start,
+        (current, kernel) => {
+          // Reserve immediately so the registry can publish a queued execution;
+          // onStart below replaces this with the actual queue-start boundary.
+          running.startedAt = Date.now()
+          current.lastActivityAt = running.startedAt
+          running.fileRoot = current.environment?.cwd
+          // KernelQueue increments synchronously, so status cannot expose an idle
+          // process between the startup handoff and this request joining the queue.
+          let snapshotArrived!: (vars: Variables | undefined) => void
+          running.snapshot = new Promise((resolve) => (snapshotArrived = resolve))
+          running.promise = kernel.execute(code, {
+            ...options,
+            // Kernels that snapshot after every run (Python) call this once the
+            // result is already on its way; keep the baseline for every actor.
+            onVariables: (vars) => {
+              if (vars && running.generation !== undefined) storeSnapshot(kernel, running.generation, vars)
+              snapshotArrived(vars)
+            },
+            onStart: async () => {
+              // At the head of the queue, before any await: runs start in order.
+              running.generation = (generations.get(kernel) ?? 0) + 1
+              generations.set(kernel, running.generation)
+              running.startedAt = Date.now()
+              current.lastActivityAt = running.startedAt
+              await ExecutionHistory.start(running.journal!, {
+                startedAt: running.startedAt,
+                kernelID: current.key,
+                incarnation: current.incarnation,
+                environment: current.environment ?? kernel.environment ?? null,
+              })
+              // Baseline observation must finish after this cell reaches the head
+              // of the persistent-kernel queue and before its code is sent. Taking
+              // it at enqueue time lets adjacent cells claim each other's files.
+              if (running.fileRoot) {
+                const before = await ExecutionFiles.snapshot(running.fileRoot)
+                running.fileStart = Promise.resolve(before)
+              }
+              const pid = kernel.process?.pid
+              if (pid) {
+                running.metricScope = `execution:${current.key}:${crypto.randomUUID()}`
+                running.metricStart = KernelMetrics.sampleAll(running.metricScope, [pid]).catch(() => undefined)
+              }
+              running.cell = cell(current)
+              current.lastCell = running.cell
+              current.lastActivityAt = Date.now()
+              await options?.onStart?.()
+            },
+          })
+          // Capture after reserving the queue but before its promise continuation
+          // can run. Best-effort git inspection therefore remains pre-execution.
+          // Interpreter cwd may be the session's isolated scratch workspace. Git
+          // state belongs to the owning project, not that transient directory.
+          running.codeState = ProvenanceEnvelope.code()
+        },
+        opened,
+      )
     } catch (error) {
       await ExecutionHistory.complete(running.journal, {
         status: options?.signal?.aborted || error instanceof KernelStartupCancelled ? "cancelled" : "failed",

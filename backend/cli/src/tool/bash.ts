@@ -196,6 +196,20 @@ async function created(target: string) {
   return folder ? path.join(folder, path.basename(target)) : ""
 }
 
+/** The Windows name of a path that `realpath` of Git Bash prints, such as /c/Users or
+ * /tmp. A path without a drive, such as /dev/null, stays as it is. */
+async function windowsPath(printed: string, cwd: string) {
+  if (/^\/[a-z]\//.test(printed)) return `${printed[1]!.toUpperCase()}:${printed.slice(2).replace(/\//g, "\\")}`
+  if (!printed.startsWith("/")) return printed
+  const native = await $`cygpath -w ${printed}`
+    .cwd(cwd)
+    .quiet()
+    .nothrow()
+    .text()
+    .then((x) => x.trim())
+  return /^[A-Za-z]:\\/.test(native) ? native : printed
+}
+
 // TODO: we may wanna rename this tool so it works better on other shells
 /** Listed hosts that refused a session's command for want of a login: the next one asks. */
 const loginHosts = new Set<string>()
@@ -308,11 +322,7 @@ export const BashTool = Tool.define("bash", async () => {
             const resolved = printed || (RunPaths.active() ? await created(path.resolve(cwd, arg)) : "")
             log.info("resolved path", { arg, resolved })
             if (resolved) {
-              // Git Bash on Windows returns Unix-style paths like /c/Users/...
-              const normalized =
-                process.platform === "win32" && resolved.match(/^\/[a-z]\//)
-                  ? resolved.replace(/^\/([a-z])\//, (_, drive) => `${drive.toUpperCase()}:\\`).replace(/\//g, "\\")
-                  : resolved
+              const normalized = process.platform === "win32" ? await windowsPath(resolved, cwd) : resolved
               if (!contained(normalized)) {
                 const access =
                   command[0] === "cd" || command[0] === "cat" || (command[0] === "cp" && index < operands.length - 1)

@@ -22,6 +22,11 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
 - On Windows, a compute job finds the programs of Git Bash, such as `sleep`, `ls` and `grep`. Before, it failed with `command not found`.
+- On Windows, you can delete a conversation while its Python or R still runs. Before, this failed with "Could not delete session", and Python continued to run.
+- A connector that you installed with npm starts in the sandbox when its packages are beside it in the same `node_modules` folder. The sandbox lets it read that folder.
+- A Python or R cell that still waits to start when its project closes is now cancelled. Before, it could run to its end after the project was closed.
+- On Windows, a command no longer asks for access to the project itself when the project is in the temporary folder.
+- On Windows, SSH jobs and the setup of Python environments use the `tar` of Windows. Before, the `tar` of Git Bash could fail with `Cannot connect to C`.
 
 - In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
 

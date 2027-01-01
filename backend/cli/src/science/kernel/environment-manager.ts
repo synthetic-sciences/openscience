@@ -7,6 +7,7 @@ import {
 } from "@/science/capability/conda-locks"
 import { FileLease } from "@/util/file-lease"
 import { AtomicRename } from "@/util/atomic-rename"
+import { tarProgram } from "@/util/tar"
 import { Log } from "@/util/log"
 import { BlobReader, BlobWriter, ZipReader } from "@zip.js/zip.js"
 import crypto from "node:crypto"
@@ -605,7 +606,7 @@ async function installMicromamba() {
     if ((await sha256(archive)) !== locked.archive) {
       throw new Error(`Micromamba ${MICROMAMBA_VERSION} archive failed its ${selectedPlatform} checksum`)
     }
-    await run(["tar", "-xf", archive, "-C", extracted], { timeout: 60_000 })
+    await run([tarProgram(), "-xf", archive, "-C", extracted], { timeout: 60_000 })
     const candidates = [
       path.join(extracted, "bin", "micromamba"),
       path.join(extracted, "Library", "bin", "micromamba.exe"),
