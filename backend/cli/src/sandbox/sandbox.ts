@@ -300,18 +300,21 @@ export namespace Sandbox {
 
   function selectedPath(temporary: string, runtime?: { python?: string; path?: string }) {
     if (!runtime?.python) return runtime?.path
-    // Windows Python installations carry DLLs beside python.exe and cannot
-    // rely on privileged symlink creation. Keep their selected directory first.
-    if (process.platform === "win32") {
-      return [path.dirname(runtime.python), runtime.path ?? HostPrograms.userPath()]
-        .filter(Boolean)
-        .join(path.delimiter)
-    }
     const bin = path.join(temporary, "runtime", "bin")
     fs.mkdirSync(bin, { recursive: true })
     // A symlink placed outside a venv loses its pyvenv.cfg lookup and starts
     // the base interpreter instead. exec preserves the selected binary path.
     const wrapper = `#!/bin/sh\nexec '${runtime.python.replaceAll("'", "'\\''")}' "$@"\n`
+    // Windows Python installations carry DLLs beside python.exe and cannot
+    // rely on privileged symlink creation. Keep their selected directory first.
+    // Most have no python3.exe: without the wrapper, Git Bash finds the shortcut
+    // to the Microsoft Store, which does not start in the sandbox.
+    if (process.platform === "win32") {
+      fs.writeFileSync(path.join(bin, "python3"), wrapper, { flag: "wx" })
+      return [path.dirname(runtime.python), bin, runtime.path ?? HostPrograms.userPath()]
+        .filter(Boolean)
+        .join(path.delimiter)
+    }
     for (const name of ["python", "python3"]) {
       fs.writeFileSync(path.join(bin, name), wrapper, { flag: "wx", mode: 0o700 })
     }

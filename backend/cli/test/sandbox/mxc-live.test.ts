@@ -426,6 +426,30 @@ setInterval(() => fs.appendFileSync("child", "."), 50)`,
     Sandbox.cleanup(wrapped)
   }, 180_000)
 
+  test("python3 starts the selected Python, not the shortcut to the Microsoft Store", async () => {
+    const dir = await folder()
+    await GitBash.install()
+    const venv = path.join(dir, ".venv")
+    expect(Bun.spawnSync([Bun.which("python")!, "-m", "venv", "--without-pip", venv]).exitCode).toBe(0)
+    const python = path.join(venv, "Scripts", "python.exe")
+    const planned = Sandbox.plan({
+      command: `python3 -c 'import sys; print(sys.executable, ascii(sys.argv[1:]))' "a b" é; python3 -c 'raise SystemExit(5)'`,
+      shell: Shell.gitBash()[0]!,
+      cwd: dir,
+      workspace: [dir],
+      runtime: { python, path: process.env.PATH },
+      options: { enabled: true, network: "deny" },
+    })
+    const child = Bun.spawn([planned.file, ...planned.args!], { cwd: dir, stdout: "pipe", stderr: "pipe" })
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    Sandbox.cleanup(planned)
+    expect({ out: out.trim(), err, code }).toEqual({ out: `${python} ['a b', '\\xe9']`, err: "", code: 5 })
+  }, 240_000)
+
   test("a Git and a Python that are installed for one user start", async () => {
     const dir = await folder()
     const bash = await GitBash.install()
