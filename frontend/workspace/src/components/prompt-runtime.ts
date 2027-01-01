@@ -54,12 +54,14 @@ export async function submitComposerPrompt(
   // request again is safe: it starts the run once and returns that run each time.
   const deadline = Date.now() + patience
   while (true) {
-    const result = await client.runtime
+    const { error, response } = await client.runtime
       .prompt({ ...input, requestID: input.messageID }, { throwOnError: false, responseStyle: "fields", signal })
-      // The connection can also break in the middle of the answer.
       .catch((error: unknown) => ({ error, response: undefined }))
-    if (result.response?.ok && result.error === undefined) return
-    if (signal?.aborted || result.response || Date.now() >= deadline) throw result.error
+    if (response?.ok && error === undefined) return
+    // The server refused it. An accepted send with an error had its answer cut, and
+    // a gateway error can come from a proxy after the server took the message.
+    const refused = response && !response.ok && ![502, 503, 504].includes(response.status)
+    if (signal?.aborted || refused || Date.now() >= deadline) throw error
     await new Promise((resolve) => setTimeout(resolve, 1_000))
   }
 }

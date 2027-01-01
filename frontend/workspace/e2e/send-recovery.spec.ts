@@ -1,3 +1,5 @@
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import type { Page } from "@playwright/test"
 import { expect, test } from "./fixtures"
 import { promptSelector, serverUrl } from "./utils"
@@ -68,6 +70,47 @@ for (const start of ["a saved chat", "a new chat"]) {
     const messages = (await sdk.session.messages({ sessionID })).data ?? []
     expect(messages.filter((message) => message.info.role === "user")).toHaveLength(1)
     await sdk.session.delete({ sessionID }).catch(() => undefined)
+  })
+}
+
+for (const reply of ["cut in the middle", "replaced by a proxy error"]) {
+  test(`a message whose answer is ${reply} is sent once`, async ({ page, sdk, openSession }) => {
+    const broken = createServer((request, response) => {
+      response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*")
+      if (reply !== "cut in the middle") return void response.writeHead(502).end("Bad gateway")
+      response.writeHead(202, { "Content-Type": "application/json", "Content-Length": "100" })
+      response.write('{"runID":')
+      setTimeout(() => response.destroy(), 200)
+    })
+    await new Promise<void>((resolve) => broken.listen(0, "127.0.0.1", resolve))
+    const url = `http://127.0.0.1:${(broken.address() as AddressInfo).port}`
+    const sent: string[] = []
+    await page.route("**/runtime/prompt", async (route) => {
+      sent.push(route.request().postData()!)
+      if (sent.length > 1) return route.fallback()
+      // The server takes the message; only its answer is lost on the way.
+      await route.fetch()
+      await route.continue({ url })
+    })
+    try {
+      const sessionID = await openSession()
+      const token = `E2E_OK_${Date.now()}`
+      const prompt = page.locator(promptSelector)
+      await prompt.click()
+      await page.keyboard.type(`Reply with exactly: ${token}`)
+      await page.keyboard.press("Enter")
+      await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(2)
+      expect(sent[1]).toBe(sent[0])
+      await expect(page.locator('[data-slot="session-turn-response-section"]').filter({ hasText: token })).toBeVisible({
+        timeout: 20_000,
+      })
+      await expect(prompt).not.toContainText(token)
+      const messages = (await sdk.session.messages({ sessionID })).data ?? []
+      expect(messages.filter((message) => message.info.role === "user")).toHaveLength(1)
+    } finally {
+      broken.close()
+      broken.closeAllConnections()
+    }
   })
 }
 
