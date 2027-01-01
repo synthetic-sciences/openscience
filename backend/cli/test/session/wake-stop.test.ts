@@ -128,3 +128,13 @@ test("a report that no turn can answer waits for the person, and the chat says s
     expect(part.type === "text" && part.metadata?.["openscience.waiting"]).toContain("has not read")
   })
 })
+
+test("a Stop just before the answer to a report starts also prevents it", async () => {
+  await report(async ({ sessionID, requests, release, turn }) => {
+    release()
+    await turn
+    using _ = SessionPrompt.testing({ beforeLoopAdmission: async () => SessionPrompt.cancel(sessionID) })
+    await SessionWake.deliver({ sessionID, agent: "research", model, text: "The worker finished.", describe: "worker" })
+    expect(requests()).toBe(1)
+  })
+})

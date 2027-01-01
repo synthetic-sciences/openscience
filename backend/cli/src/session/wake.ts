@@ -72,7 +72,7 @@ export namespace SessionWake {
   ) {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (SessionPrompt.stops(input.sessionID) !== stops) return false
-      await SessionPrompt.loop(input.sessionID).catch(() => undefined)
+      await SessionPrompt.loopUnlessStopped(input.sessionID, stops).catch(() => undefined)
       const messages = await Session.messages({ sessionID: input.sessionID })
       if (answered(messages, input.messageID)) return true
     }

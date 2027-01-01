@@ -1768,12 +1768,14 @@ export namespace SessionPrompt {
           // Add synthetic user message to prevent certain reasoning models from erroring
           // If we create assistant messages w/ out user ones following mid loop thinking signatures
           // will be missing and it can cause errors for models like gemini for example
-          await enqueue({
+          const next = await enqueue({
             user: lastUser,
             kind: "task",
             epoch: turn,
             text: "Summarize the task tool output above and continue with your task.",
           })
+          // The turn ends here for the update, and its answer comes after the restart.
+          if (abort.aborted) await reserveAnswer(sessionID, next.id)
         }
 
         continue
@@ -2486,9 +2488,17 @@ export namespace SessionPrompt {
 
   export const loop = fn(Identifier.schema("session"), (sessionID) => own(sessionID))
 
+  /** Run the loop, but not if the person stopped the session since `count` was read. */
+  export const loopUnlessStopped = (sessionID: string, count: number) => own(sessionID, undefined, undefined, count)
+
   /** Run the session's loop, or wait for the one that runs. `messageID` is the
    * message the caller wants answered. */
-  async function own(sessionID: string, messageID?: string, running?: AbortSignal): Promise<MessageV2.WithParts> {
+  async function own(
+    sessionID: string,
+    messageID?: string,
+    running?: AbortSignal,
+    count?: number,
+  ): Promise<MessageV2.WithParts> {
     assertPreparing(sessionID)
     const session = await Session.get(sessionID)
     Session.assertRunPaths(session)
@@ -2497,6 +2507,7 @@ export namespace SessionPrompt {
       assertPreparing(sessionID)
       // Stop ended the turn that this message was sent to: it does not start.
       if (running?.aborted && running.reason !== completed) running.throwIfAborted()
+      if (count !== undefined && stops(sessionID) !== count) throw new DOMException("Stopped", "AbortError")
       const release = UpdateQuiescence.enter()
       try {
         const abort = start(sessionID)

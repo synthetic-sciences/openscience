@@ -35,6 +35,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - A provider sign-in that you have started is no longer lost when another credential is saved before you finish it.
 - A worker that stops for **Pause and restart** is no longer reported to the chat as a provider error.
 - After you stop a command that runs as a subtask, your next message no longer carries a hidden instruction to continue that command.
+- An update restart during a command that runs as a subtask no longer leaves the chat without an answer: the chat goes on after the restart.
+- Stop now also prevents the answer to a report from a background worker that arrives at the same moment.
 - When OpenScience closes while a background worker runs, by a crash or an update restart, the chat now says that the worker stopped. Write "continue" and the agent can go on with its saved work. Before, the chat showed nothing, and after a crash the card of the worker said "Completed".
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
 - Stop while a `/skill` waits for your permission now ends the turn. Before, the chat kept showing "Thinking" and the Stop button until you sent a new message.

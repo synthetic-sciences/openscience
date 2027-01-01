@@ -96,6 +96,14 @@ test("after Stop on a command, the model is not told to continue it", async () =
 test("after an update pause, a command still continues", async () => {
   await interrupted(
     () => SessionPrompt.pauseForRestart(),
-    async ({ saved }) => expect(await saved()).toBe(true),
+    async ({ sessionID, bodies, saved }) => {
+      expect(await saved()).toBe(true)
+      // The next process finds the turn and goes on, as with any paused turn.
+      expect(await SessionPrompt.resumeInterrupted()).toEqual([sessionID])
+      const answer = async () => JSON.stringify((await Session.messages({ sessionID })).at(-1)!.parts)
+      for (let n = 0; n < 200 && !(await answer()).includes("Done."); n++) await Bun.sleep(25)
+      expect(await answer()).toContain("Done.")
+      expect(bodies.at(-1)).toContain(CONTINUE)
+    },
   )
 }, 30_000)
