@@ -581,15 +581,16 @@ export namespace MCP {
     })
   }
 
-  /** The `node_modules` folder that holds a server's program. The program is often a
-   * link there, such as `node_modules/.bin/name`, or a command that npm installed. */
-  function installFolder(command: string): string | undefined {
-    const located = path.isAbsolute(command) ? command : Bun.which(command)
-    if (!located) return
+  /** The outermost `node_modules` folder that holds a path. */
+  function installFolder(value: string): string | undefined {
+    const parts = value.split(path.sep)
+    const outer = parts.indexOf("node_modules")
+    return outer === -1 ? undefined : parts.slice(0, outer + 1).join(path.sep)
+  }
+
+  function realPath(value: string): string | undefined {
     try {
-      const parts = fs.realpathSync.native(located).split(path.sep)
-      const outer = parts.indexOf("node_modules")
-      return outer === -1 ? undefined : parts.slice(0, outer + 1).join(path.sep)
+      return fs.realpathSync.native(value)
     } catch {
       return
     }
@@ -599,7 +600,10 @@ export namespace MCP {
    * packages it needs. */
   export function localReadRoots(values: string[], cwd: string, command?: string): string[] {
     const roots = new Set<string>([cwd])
-    const installed = command && installFolder(command)
+    // The program is often a link, such as `node_modules/.bin/name`, or a command
+    // that npm installed.
+    const located = command && (path.isAbsolute(command) ? command : Bun.which(command))
+    const installed = located && installFolder(realPath(located) ?? located)
     if (installed) roots.add(installed)
     const dependencies = (modules: string) => {
       const queue = fs
@@ -614,13 +618,7 @@ export namespace MCP {
             .map((child) => path.join(candidate, child.name))
         })
       for (const candidate of queue) {
-        const real = (() => {
-          try {
-            return fs.realpathSync.native(candidate)
-          } catch {
-            return undefined
-          }
-        })()
+        const real = realPath(candidate)
         if (!real) continue
         const stores = [
           `${path.sep}node_modules${path.sep}.bun${path.sep}`,
@@ -637,7 +635,11 @@ export namespace MCP {
     for (const argument of values) {
       if (!path.isAbsolute(argument)) continue
       // Windows also accepts C:/folder, and the code below compares path parts.
-      const value = path.normalize(argument)
+      const written = path.normalize(argument)
+      const install = installFolder(written)
+      if (install) roots.add(install)
+      // A link in an install folder leads to the package that the server needs.
+      const value = (install && realPath(written)) ?? written
       const start = (() => {
         try {
           return fs.statSync(value).isDirectory() ? value : path.dirname(value)
@@ -657,11 +659,12 @@ export namespace MCP {
           // npm puts the packages that a package needs beside it, so an installed
           // connector also reads the folder that holds it. Links out of that folder
           // are not followed: they can lead to projects that it does not need.
-          const parts = cursor.split(path.sep)
-          const outer = parts.indexOf("node_modules")
-          if (outer !== -1) roots.add(parts.slice(0, outer + 1).join(path.sep))
+          const outer = installFolder(cursor)
+          if (outer) roots.add(outer)
           break
         }
+        // The folder around an install folder can hold anything.
+        if (path.basename(cursor) === "node_modules") break
         const parent = path.dirname(cursor)
         if (parent === cursor) {
           roots.add(start)
