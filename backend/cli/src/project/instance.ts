@@ -15,6 +15,8 @@ interface Context {
 }
 const context = Context.create<Context>("instance")
 const cache = new Map<string, Promise<Context>>()
+/** The start steps of each instance that has them, running or finished. */
+const started = new WeakMap<Context, Promise<unknown>>()
 
 const disposal = {
   all: undefined as Promise<void> | undefined,
@@ -50,9 +52,7 @@ async function register(
       : await Project.fromDirectory(directory)
     const ctx = { directory, worktree: sandbox, project }
     boot.ctx = ctx
-    await context.provide(ctx, async () => {
-      await input.init?.()
-    })
+    if (input.init) await start(ctx, input.init)
     return ctx
   })
   cache.set(directory, existing)
@@ -66,14 +66,39 @@ async function register(
     // that promise while its disposer waits on the runtime. The rejected
     // entry stays cached meanwhile so no request mints a fresh instance into
     // runtimes still being torn down.
-    if (boot.ctx) {
-      await context
-        .provide(boot.ctx, () => State.dispose(directory))
-        .catch((cause) =>
-          Log.Default.error("failed to dispose the runtimes of a failed bootstrap", { directory, cause }),
-        )
-    }
-    if (cache.get(directory) === existing) cache.delete(directory)
+    if (boot.ctx) await release(boot.ctx, existing)
+    else if (cache.get(directory) === existing) cache.delete(directory)
+    throw error
+  })
+}
+
+function start(ctx: Context, init: () => Promise<unknown>) {
+  const running = context.provide(ctx, init)
+  started.set(ctx, running)
+  return running
+}
+
+/** Tear down the runtimes of an instance whose start failed, then forget it. */
+async function release(ctx: Context, entry: Promise<Context> | undefined) {
+  await context
+    .provide(ctx, () => State.dispose(ctx.directory))
+    .catch((cause) =>
+      Log.Default.error("failed to dispose the runtimes of a failed bootstrap", { directory: ctx.directory, cause }),
+    )
+  if (cache.get(ctx.directory) === entry) cache.delete(ctx.directory)
+}
+
+/**
+ * Some callers open a project without start steps, such as the one that creates
+ * it. The first caller that brings them runs them, and the others wait for it.
+ */
+async function ensureStarted(ctx: Context, init: () => Promise<unknown>) {
+  const running = started.get(ctx)
+  if (running) return running
+  UpdateQuiescence.assertOpen()
+  const entry = cache.get(ctx.directory)
+  return start(ctx, init).catch(async (error) => {
+    await release(ctx, entry)
     throw error
   })
 }
@@ -92,6 +117,7 @@ export const Instance = {
     if (input.projectID && ctx.project.id !== input.projectID) {
       throw new Project.MismatchError({ projectID: input.projectID, directory })
     }
+    if (input.init) await ensureStarted(ctx, input.init)
     return context.provide(ctx, async () => {
       return input.fn()
     })

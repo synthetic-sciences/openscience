@@ -25,6 +25,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - A `/skill` no longer loads again and again without an answer when you use it a second time in a chat, when it fails to load, or when you deny it.
 - A local connector installed outside the open project now starts when its command is the program itself, such as `/path/to/node_modules/.bin/name`. Before, the sandbox hid the packages that it needs.
 - **Security:** a local connector started with `node /path/to/node_modules/.bin/name` no longer reads the files beside that `node_modules` folder.
+- In a project that you have just created, a running command now stops when you delete its chat, take back access to its folder, or take back trust in the project. Before, this worked only after a restart of OpenScience.
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
 - Stop while a `/skill` waits for your permission now ends the turn. Before, the chat kept showing "Thinking" and the Stop button until you sent a new message.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
