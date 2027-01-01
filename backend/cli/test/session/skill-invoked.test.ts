@@ -7,6 +7,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import type { MessageV2 } from "../../src/session/message-v2"
 import { SessionPrompt } from "../../src/session/prompt"
+import { SessionStatus } from "../../src/session/status"
 import { Skill } from "../../src/skill/skill"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
@@ -18,6 +19,7 @@ async function chat(
   run: (input: {
     /** Send a request and return its skill calls, or fail when they do not end. */
     send: (text: string) => Promise<MessageV2.ToolPart[]>
+    sessionID: string
     /** The requests of the research agent that the model received. */
     requests: string[]
     /** Delete the file of a skill that the catalog still lists. */
@@ -68,6 +70,7 @@ async function chat(
           )
         await run({
           requests,
+          sessionID: session.id,
           breakSkill: async (name) => {
             expect((await Skill.all()).map((skill) => skill.name)).toContain(name)
             await fs.rm(file(tmp.path, name))
@@ -172,6 +175,20 @@ test("a message that the app adds to the turn does not ask for a denied /skill a
         expect(asked.filter((permission) => permission === "skill")).toHaveLength(1)
         expect(requests.length).toBeGreaterThan(1)
       }),
+    { skill: "ask" },
+  )
+})
+
+test("Stop while the card of a /skill is open leaves the chat idle", async () => {
+  await chat(
+    async ({ send, requests, sessionID }) => {
+      const turn = send("/alpha the task").catch(() => undefined)
+      while (!(await PermissionNext.list()).length) await Bun.sleep(10)
+      SessionPrompt.cancel(sessionID)
+      await turn
+      expect(SessionStatus.get(sessionID).type).toBe("idle")
+      expect(requests).toHaveLength(0)
+    },
     { skill: "ask" },
   )
 })

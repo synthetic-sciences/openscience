@@ -1233,9 +1233,10 @@ export namespace SessionPrompt {
       return messages
     }
     while (true) {
+      // Stop has already set the status to idle, so this comes before "busy".
+      if (abort.aborted) break
       SessionStatus.set(sessionID, { type: "busy" })
       log.info("loop", { step, sessionID })
-      if (abort.aborted) break
       const active = state()[sessionID]
       const incoming = active?.told
       if (active) active.told = undefined
