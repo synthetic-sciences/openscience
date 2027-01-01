@@ -144,7 +144,14 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
       await fs.writeFile(path.join(directory, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho own-hook >&2\n", {
         mode: 0o755,
       })
-      const commit = () => run(`git commit --allow-empty -m x; git ls-remote ${REMOTE}`)
+      // In the Windows sandbox, the shell that git starts for a hook sometimes does
+      // not start (microsoft/mxc#1991): git then ends with 1 and says nothing.
+      // Only that is tried again. A hook that git skips ends with 0.
+      const commit = async (tries = process.platform === "win32" ? 4 : 1): Promise<string> => {
+        const output = await run(`git commit --allow-empty -m x; echo "commit $?"; git ls-remote ${REMOTE}`)
+        if (tries === 1 || output.includes("own-hook") || !output.startsWith("commit 1\n")) return output
+        return commit(tries - 1)
+      }
       expect(await commit()).toContain("own-hook")
       await git("config", "core.hooksPath", ".husky")
       const output = await commit()
