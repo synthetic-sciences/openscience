@@ -581,10 +581,26 @@ export namespace MCP {
     })
   }
 
+  /** The `node_modules` folder that holds a server's program. The program is often a
+   * link there, such as `node_modules/.bin/name`, or a command that npm installed. */
+  function installFolder(command: string): string | undefined {
+    const located = path.isAbsolute(command) ? command : Bun.which(command)
+    if (!located) return
+    try {
+      const parts = fs.realpathSync.native(located).split(path.sep)
+      const outer = parts.indexOf("node_modules")
+      return outer === -1 ? undefined : parts.slice(0, outer + 1).join(path.sep)
+    } catch {
+      return
+    }
+  }
+
   /** The folders that a local server may read in the sandbox: its own package and the
    * packages it needs. */
-  export function localReadRoots(values: string[], cwd: string): string[] {
+  export function localReadRoots(values: string[], cwd: string, command?: string): string[] {
     const roots = new Set<string>([cwd])
+    const installed = command && installFolder(command)
+    if (installed) roots.add(installed)
     const dependencies = (modules: string) => {
       const queue = fs
         .readdirSync(modules, { withFileTypes: true })
@@ -966,7 +982,7 @@ export namespace MCP {
                 file: cmd,
                 args,
                 workspace: [Instance.directory, Instance.worktree],
-                readable: localReadRoots(args, cwd),
+                readable: localReadRoots(args, cwd, cmd),
                 unreadable: OpenScience.kernelSensitivePaths(),
                 options,
                 environment: localEnv(base, mcp.environment),

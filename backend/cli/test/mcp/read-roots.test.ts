@@ -46,3 +46,28 @@ test("a connector outside an install folder reads only its own package", async (
   const project = path.join(tmp.path, "project")
   expect(MCP.localReadRoots([path.join(connector, "index.js")], project)).toEqual([project, connector])
 })
+
+test("a connector started by its own program reads the packages installed beside it", async () => {
+  await using tmp = await tmpdir()
+  const project = path.join(tmp.path, "project")
+  const modules = path.join(tmp.path, "tools", "node_modules")
+  const program = path.join(await installed(modules, "connector"), "index.js")
+  await fs.mkdir(path.join(modules, ".bin"))
+  const link = path.join(modules, ".bin", "connector")
+  // Windows has a script there, not a link.
+  if (process.platform === "win32") await fs.writeFile(link, "")
+  else await fs.symlink(path.join("..", "connector", "index.js"), link)
+
+  for (const command of [link, program]) {
+    expect(MCP.localReadRoots([], project, command)).toEqual([project, modules])
+  }
+})
+
+test("a program outside an install folder opens no more folders", async () => {
+  await using tmp = await tmpdir()
+  const project = path.join(tmp.path, "project")
+  const program = path.join(await installed(tmp.path, "connector"), "index.js")
+  expect(MCP.localReadRoots([], project, program)).toEqual([project])
+  expect(MCP.localReadRoots([], project, path.join(tmp.path, "missing"))).toEqual([project])
+  expect(MCP.localReadRoots([], project, "no-such-program-here")).toEqual([project])
+})
