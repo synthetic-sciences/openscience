@@ -83,6 +83,7 @@ import { SessionTraceStore } from "./trace-store"
 import { SessionLoopState } from "./loop-state"
 import { RunPaths } from "@/sandbox/run-paths"
 import { SessionRestart } from "./restart"
+import { SessionWake } from "./wake"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
 import { TaskAttempt } from "@/tool/task-attempt"
@@ -391,6 +392,8 @@ export namespace SessionPrompt {
           continue
         }
         if (!newest) continue
+        // The person decides when the agent reads this report.
+        if (SessionWake.waits(messages.at(-1)!)) continue
         if (newest.role === "assistant") {
           if (!newest.finish || newest.error || shellCommand(messages, newest)) continue
           // The journal keeps the dead run open until the next run, so only the
@@ -417,15 +420,17 @@ export namespace SessionPrompt {
       )
       turns.set(session.id, turn)
     }
-    for (const worker of lost) {
+    // The list has the newest session first; the chat hears of the oldest worker first.
+    for (const worker of lost.toReversed()) {
       const report = await closeLostBackgroundTask(worker).catch((error) => {
         log.warn("lost background task was not closed", { sessionID: worker.id, error })
       })
       if (!report) continue
-      // A lead that picks its own turn up ends that first.
-      void Promise.resolve(turns.get(worker.parentID!))
+      // A lead that picks its own turn up ends that first. Its reports come one by one.
+      const told = Promise.resolve(turns.get(worker.parentID!))
         .then(() => detached(report))
         .catch((error) => log.warn("lost background task was not reported", { sessionID: worker.id, error }))
+      turns.set(worker.parentID!, told)
     }
     return resumed
   }

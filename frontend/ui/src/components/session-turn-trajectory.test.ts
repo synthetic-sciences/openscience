@@ -1769,6 +1769,8 @@ test("a report that waits for the person shows under the answer until the agent 
   const notice = "The background worker stopped when OpenScience closed."
   const report: UserMessage = { ...user, id: "msg_0003" }
   const reply: AssistantMessage = { ...assistant(6), id: "msg_0004", parentID: report.id, finish: "stop" }
+  const next: UserMessage = { ...user, id: "msg_0005" }
+  const hint = "Write “continue” to go on."
   const show = (messages: Store["message"][string]) => {
     const [store] = reactive.createStore<Store>({
       ...empty(),
@@ -1788,6 +1790,7 @@ test("a report that waits for the person shows under the answer until the agent 
             metadata: { "openscience.waiting": notice },
           },
         ],
+        [next.id]: [{ id: "prt_n", sessionID, messageID: next.id, type: "text", text: "continue" }],
         [reply.id]: [{ id: "prt_b", sessionID, messageID: reply.id, type: "text", text: "Read it." }],
       },
     })
@@ -1795,6 +1798,10 @@ test("a report that waits for the person shows under the answer until the agent 
   }
   const waiting = show([user, assistant(3), report])
   await ready(() => waiting.textContent?.includes(notice) ?? false)
+  expect(waiting.textContent).toContain(hint)
+  const written = show([user, assistant(3), report, next])
+  await ready(() => written.textContent?.includes(notice) ?? false)
+  expect(written.textContent).not.toContain(hint)
   const read = show([user, assistant(3), report, reply])
   await ready(() => read.textContent?.includes("Read it.") ?? false)
   expect(read.textContent).not.toContain(notice)

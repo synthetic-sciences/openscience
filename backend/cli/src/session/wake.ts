@@ -24,7 +24,12 @@ export namespace SessionWake {
   /** Part metadata with the line that the chat shows under its last answer, for a
    * report that stays unread until the person writes again. */
   function waiting(notice: string) {
-    return { "openscience.waiting": `${notice} Write “continue” to go on.` }
+    return { "openscience.waiting": notice }
+  }
+
+  /** Whether a message is a report that waits for the person. */
+  export function waits(message: MessageV2.WithParts) {
+    return message.parts.some((part) => part.type === "text" && !!part.metadata?.["openscience.waiting"])
   }
 
   /** The settings of the turn a wake continues. A report is not a new request,
@@ -93,6 +98,12 @@ export namespace SessionWake {
   }) {
     const stops = SessionPrompt.stops(input.sessionID)
     const settings = await inherited(input.sessionID)
+    const notice =
+      input.notice ?? `${input.label ?? "A report from background work has arrived"}. The agent has not read it yet.`
+    const metadata = {
+      ...(input.source ? marker(input.source, input.label ?? input.describe) : {}),
+      ...(input.wait ? waiting(notice) : {}),
+    }
     const message = await SessionPrompt.prompt({
       sessionID: input.sessionID,
       agent: input.agent,
@@ -105,22 +116,17 @@ export namespace SessionWake {
           type: "text",
           synthetic: true,
           text: input.text,
-          ...(input.source ? { metadata: marker(input.source, input.label ?? input.describe) } : {}),
+          ...(Object.keys(metadata).length ? { metadata } : {}),
         },
       ],
     })
-    if (!input.wait) {
-      if (await answer({ sessionID: input.sessionID, messageID: message.info.id }, stops)) return
-      // The person stopped the chat, and knows that it waits.
-      if (SessionPrompt.stops(input.sessionID) !== stops) return
-    }
-    const notice =
-      input.notice ?? `${input.label ?? "A report from background work has arrived"}. The agent has not read it yet.`
-    for (const part of message.parts) {
-      if (part.type !== "text") continue
-      await Session.updatePart({ ...part, metadata: { ...part.metadata, ...waiting(notice) } })
-    }
     if (input.wait) return
+    if (await answer({ sessionID: input.sessionID, messageID: message.info.id }, stops)) return
+    // The person stopped the chat, and knows that it waits.
+    if (SessionPrompt.stops(input.sessionID) !== stops) return
+    // The message also has an empty text part of its own.
+    const part = message.parts.find((part) => part.type === "text" && part.text === input.text)
+    if (part?.type === "text") await Session.updatePart({ ...part, metadata: { ...part.metadata, ...waiting(notice) } })
     log.warn("a detached completion was recorded but the session did not answer it", {
       sessionID: input.sessionID,
       what: input.describe,

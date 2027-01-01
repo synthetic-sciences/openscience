@@ -1260,6 +1260,7 @@ export function SessionTurn(
                             <div data-slot="session-turn-stop">
                               <p data-slot="session-turn-stop-note" role="status">
                                 {notice}
+                                {isLastUserMessage() ? " Write “continue” to go on." : ""}
                               </p>
                             </div>
                           )}
