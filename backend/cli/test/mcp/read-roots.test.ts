@@ -18,7 +18,9 @@ test("an installed connector may read the packages that npm put beside it", asyn
   const scoped = await installed(modules, path.join("@scope", "connector"))
 
   for (const connector of [plain, scoped]) {
-    const roots = MCP.localReadRoots([path.join(connector, "index.js")], tmp.path)
+    // A Windows path in a config file often has forward slashes.
+    const program = path.join(connector, "index.js").replaceAll(path.sep, "/")
+    const roots = MCP.localReadRoots([program], tmp.path)
     expect(roots).toContain(connector)
     expect(roots).toContain(modules)
     // Only the packages: the folder around them can hold anything.

@@ -606,8 +606,10 @@ export namespace MCP {
         roots.add(real)
       }
     }
-    for (const value of values) {
-      if (!path.isAbsolute(value)) continue
+    for (const argument of values) {
+      if (!path.isAbsolute(argument)) continue
+      // Windows also accepts C:/folder, and the code below compares path parts.
+      const value = path.normalize(argument)
       const start = (() => {
         try {
           return fs.statSync(value).isDirectory() ? value : path.dirname(value)
