@@ -575,7 +575,7 @@ export default function SkillsPage(props: {
       saving={Boolean(permissionPending()[skill.name])}
       action={catalog().action(skill.name)}
       quietAsk={asksEverywhere()}
-      disabled={skills.loading || !!skills.error}
+      disabled={!!skills.error}
       subject={subject && !coreSkill(skill) && skill.category ? displayLabel(skill.category) : undefined}
       onToggle={(value) => toggle([skill.name], value)}
       onPin={(value) => {
@@ -937,9 +937,7 @@ export default function SkillsPage(props: {
                                             fallback={
                                               <button
                                                 type="button"
-                                                disabled={
-                                                  !deactivatable(items).length || skills.loading || !!skills.error
-                                                }
+                                                disabled={!deactivatable(items).length || !!skills.error}
                                                 onClick={() => toggle(deactivatable(items), false)}
                                               >
                                                 Turn off all
@@ -948,7 +946,7 @@ export default function SkillsPage(props: {
                                           >
                                             <button
                                               type="button"
-                                              disabled={!activatable(items).length || skills.loading || !!skills.error}
+                                              disabled={!activatable(items).length || !!skills.error}
                                               onClick={() => toggle(activatable(items), true)}
                                             >
                                               Activate all

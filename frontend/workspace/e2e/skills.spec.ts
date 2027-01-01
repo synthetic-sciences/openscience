@@ -188,6 +188,25 @@ test("skills can be authored from scratch", async ({ page, gotoSession }) => {
   await expect(dialog.getByRole("button", { name: `Edit ${name}`, exact: true })).toBeAttached()
 })
 
+test("a skill can be switched again while the list loads after the last change", async ({ page, gotoSession }) => {
+  await page.route(/\/skill(\?|$)/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    await route.continue()
+  })
+  await gotoSession()
+  const toggle = (await openSkills(page)).locator('[data-action="skill-toggle"]').first()
+  await expect(toggle).toBeVisible()
+  const on = async () => (await toggle.getAttribute("data-checked")) !== null
+  const start = await on()
+  for (const expected of [!start, start, !start, start]) {
+    await toggle.click()
+    await expect.poll(on).toBe(expected)
+  }
+  // The last choice stays when every list has arrived.
+  await page.waitForTimeout(2_500)
+  expect(await on()).toBe(start)
+})
+
 test("a local folder kept for a project belongs to the open project", async ({ page, directory }) => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-skill-folder-"))
   // Not the project where the server started, which hides a request without a project.
