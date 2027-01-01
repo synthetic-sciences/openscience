@@ -908,6 +908,18 @@ export namespace SessionProcessor {
         }
         return apply(part.callID)
       },
+      /** Forget the calls that a failed attempt only announced. Returns their parts. */
+      async withdraw() {
+        const parts = Object.values(toolcalls).filter((part) => part.state.status === "pending")
+        for (const part of parts) {
+          await pendingWrites.get(part.callID)
+          delete toolcalls[part.callID]
+          pendingWrites.delete(part.callID)
+          arrivals.delete(part.callID)
+          names.delete(part.callID)
+        }
+        return parts.map((part) => part.id)
+      },
       abandon(callID: string) {
         settled.add(callID)
         delete toolcalls[callID]
@@ -1666,7 +1678,7 @@ export namespace SessionProcessor {
                   })
                   // No tool ran (that would have been a drain), so nothing of
                   // this attempt is authoritative; the retry starts clean.
-                  for (const partID of attemptParts) {
+                  for (const partID of [...attemptParts, ...(await toolOutcomes.withdraw())]) {
                     await Session.removePart({
                       sessionID: input.sessionID,
                       messageID: input.assistantMessage.id,

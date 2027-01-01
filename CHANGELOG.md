@@ -28,6 +28,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - In a project that you have just created, a running command now stops when you delete its chat, take back access to its folder, or take back trust in the project. Before, this worked only after a restart of OpenScience.
 - When the connection breaks while you send a message, OpenScience now finishes the send by itself when the server is back. Before, it offered the text again, and a second send could be answered and charged twice. An open chat that was empty now also shows what arrived in the meantime.
 - Stopping a chat through the API now also stops its background workers when the chat itself has finished its turn.
+- When a model response breaks off during a tool call and OpenScience tries again, the chat no longer keeps a cancelled card for the call that never ran.
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
 - Stop while a `/skill` waits for your permission now ends the turn. Before, the chat kept showing "Thinking" and the Stop button until you sent a new message.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.

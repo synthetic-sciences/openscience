@@ -1,3 +1,4 @@
+import path from "node:path"
 import { expect, test } from "bun:test"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
@@ -70,3 +71,65 @@ test("text streamed by an attempt that failed mid-stream is withdrawn before the
     server.stop(true)
   }
 }, 60_000)
+
+for (const again of [false, true]) {
+  test(`a tool call that broke off mid-stream leaves no card when the retry ${again ? "makes it again" : "answers in text"}`, async () => {
+    let turns = 0
+    const call = (args: string) =>
+      chunk({
+        role: "assistant",
+        tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "read", arguments: args } }],
+      })
+    await using tmp = await tmpdir({ git: true })
+    const file = path.join(tmp.path, "notes.txt")
+    await Bun.write(file, "noted")
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { tools?: unknown[] }
+        if (!body.tools?.length) return sse(`${chunk({ role: "assistant", content: "Title" })}${chunk({}, "stop")}`)
+        turns++
+        if (turns === 1) {
+          return sse(
+            `${call('{"filePath":"')}data: ${JSON.stringify({
+              error: { message: "Provider is overloaded, please retry", type: "overloaded_error", code: "overloaded" },
+            })}\n\n`,
+          )
+        }
+        if (again && turns === 2) return sse(`${call(JSON.stringify({ filePath: file }))}${chunk({}, "tool_calls")}`)
+        return sse(`${chunk({ role: "assistant", content: "FULL_ANSWER." })}${chunk({}, "stop")}`)
+      },
+    })
+    try {
+      await Bun.write(
+        path.join(tmp.path, "openscience.json"),
+        JSON.stringify(stressProviderConfig(`http://127.0.0.1:${server.port}/v1`)),
+      )
+      await Instance.provide({
+        directory: tmp.path,
+        init: async () => {
+          await trustProject()
+          await Provider.invalidate()
+        },
+        fn: async () => {
+          const session = await Session.create({ title: "retry" })
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+            agent: "research",
+            delegation: false,
+            parts: [{ type: "text", text: "Read the notes." }],
+          })
+          expect(turns).toBe(again ? 3 : 2)
+          const parts = (await Session.messages({ sessionID: session.id })).flatMap((message) => message.parts)
+          const tools = parts.flatMap((part) => (part.type === "tool" ? [part.state.status] : []))
+          expect(tools).toEqual(again ? ["completed"] : [])
+          expect(parts.some((part) => part.type === "text" && part.text === "FULL_ANSWER.")).toBe(true)
+        },
+      })
+    } finally {
+      server.stop(true)
+    }
+  }, 60_000)
+}
