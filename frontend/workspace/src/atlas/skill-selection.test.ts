@@ -65,4 +65,5 @@ test("UI permission matching follows last matching backend wildcards and top-lev
 test("skill catalogs never share server ports", () => {
   expect(skillCatalogKey("http://localhost:4096/")).toBe(skillCatalogKey("http://localhost:4096"))
   expect(skillCatalogKey("http://localhost:4096")).not.toBe(skillCatalogKey("http://localhost:4097"))
+  expect(skillCatalogKey("http://localhost:4096", "/a")).not.toBe(skillCatalogKey("http://localhost:4096", "/b"))
 })

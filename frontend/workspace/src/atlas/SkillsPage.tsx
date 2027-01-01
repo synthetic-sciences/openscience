@@ -21,10 +21,11 @@ import { AtomLoader } from "@synsci/ui/atom-loader"
 import { Icon } from "@synsci/ui/icon"
 import { showToast } from "@synsci/ui/toast"
 import { useGlobalSDK } from "@/context/global-sdk"
+import { steady } from "@/components/settings/_shared"
 import { usePlatform } from "@/context/platform"
 import { useGlobalSync } from "@/context/global-sync"
-import type { Config } from "@synsci/sdk/v2/client"
-import { installFromGit } from "./skills-settings"
+import { createOpenScienceClient, type Config } from "@synsci/sdk/v2/client"
+import { installFromGit, removeSkillFolder } from "./skills-settings"
 import {
   setSkillPinned,
   skillCatalogSnapshot,
@@ -243,6 +244,8 @@ export function blurb(skill: Pick<Skill, "summary" | "description">) {
 
 export type SkillsPageServices = {
   server: string
+  /** The folder of the open project. Without one, only the person's own config can keep a folder. */
+  project?: string
   load: () => Promise<Skill[]>
   disabled: () => readonly string[]
   permission: () => unknown
@@ -253,13 +256,14 @@ export type SkillsPageServices = {
   install: (url: string) => Promise<{ installed: unknown[]; rejected: unknown[] }>
   roots: () => Promise<SkillRoots>
   addRoot: (path: string, persist?: "global" | "project") => Promise<SkillRoot>
-  removeRoot: (path: string, persist?: "global" | "project") => Promise<unknown>
+  removeRoot: (path: string, saved: boolean) => Promise<unknown>
   watch?: (refresh: () => void) => () => void
 }
 
 export default function SkillsPage(props: {
   embedded?: boolean
   scope?: string
+  project?: { directory: string; projectID?: string }
   services?: SkillsPageServices
 }): JSX.Element {
   const service =
@@ -268,10 +272,23 @@ export default function SkillsPage(props: {
       const sdk = useGlobalSDK()
       const platform = usePlatform()
       const sync = useGlobalSync()
+      const project = props.project
+      // Skills belong to a project. A request without one reaches the folder
+      // where the server started, not the project that is open.
+      const client = project
+        ? createOpenScienceClient({
+            baseUrl: sdk.url,
+            fetch: platform.fetch,
+            directory: project.directory,
+            projectID: project.projectID,
+            throwOnError: true,
+          })
+        : sdk.client
       type SelectionConfig = Config & { skills?: { paths?: string[]; disabled?: string[] } }
       return {
         server: sdk.url,
-        load: async () => (await sdk.client.app.skills()).data ?? [],
+        project: project?.directory,
+        load: async () => (await client.app.skills()).data ?? [],
         disabled: () => (sync.data.config as SelectionConfig).skills?.disabled ?? [],
         permission: () => sync.data.config.permission,
         select: async (names: string[], enabled: boolean) => {
@@ -289,29 +306,28 @@ export default function SkillsPage(props: {
           sync.set("config", "skills", { ...sync.data.config.skills, disabled } as SelectionConfig["skills"])
           return disabled
         },
-        create: (name: string, content: string) => sdk.client.app.skill.write({ name, content }),
+        create: (name: string, content: string) => client.app.skill.write({ name, content }),
         read: async (name: string) => {
-          const result = await sdk.client.app.skill.content({ name })
+          const result = await client.app.skill.content({ name })
           if (!result.data) throw new Error("This skill could not be read.")
           return result.data.content
         },
-        remove: (name: string) => sdk.client.app.skill.delete({ name }),
-        install: (url: string) => installFromGit(platform.fetch ?? fetch, sdk.url, url),
+        remove: (name: string) => client.app.skill.delete({ name }),
+        install: (url: string) => installFromGit(platform.fetch ?? fetch, sdk.url, url, project?.directory),
         roots: async () => {
-          const result = await sdk.client.settings.skills.roots()
+          const result = await client.settings.skills.roots()
           if (!result.data) throw new Error("Skill sources could not be read.")
           return result.data
         },
         addRoot: async (path: string, persist?: "global" | "project") => {
-          const result = await sdk.client.settings.skills.addRoot({ path, persist })
+          const result = await client.settings.skills.addRoot({ path, persist })
           if (!result.data) {
             const error = result.error as { error?: string } | undefined
             throw new Error(error?.error ?? "This folder could not be added.")
           }
           return result.data
         },
-        removeRoot: (path: string, persist?: "global" | "project") =>
-          sdk.client.settings.skills.removeRoot({ path, persist }),
+        removeRoot: (path: string, saved: boolean) => removeSkillFolder(client, path, saved, !!project),
         watch: (refresh: () => void) =>
           sdk.event.listen((event) => {
             if (event.details?.type === "skill.updated") refresh()
@@ -319,12 +335,12 @@ export default function SkillsPage(props: {
       } satisfies SkillsPageServices
     })()
 
-  const cacheKey = skillCatalogKey(service.server)
+  const cacheKey = skillCatalogKey(service.server, service.project)
   const initialSkills = cachedSkills(cacheKey)
-  const [skills, skillsCtl] = createResource(() => loadSkillCatalog(cacheKey, service.load), {
-    initialValue: initialSkills,
-  })
-  const [roots, rootsCtl] = createResource(() => service.roots().catch(() => undefined))
+  const [skills, skillsCtl] = steady(
+    createResource(() => loadSkillCatalog(cacheKey, service.load), { initialValue: initialSkills }),
+  )
+  const [roots, rootsCtl] = steady(createResource(() => service.roots().catch(() => undefined)))
   const refresh = () => {
     skillCatalogRequests.delete(cacheKey)
     void skillsCtl.refetch()
@@ -785,6 +801,7 @@ export default function SkillsPage(props: {
             <Match when={form().kind === "folder"}>
               <FolderForm
                 busy={busy()}
+                project={!!service.project}
                 onCancel={() => setForm({ kind: "list" })}
                 onAdd={async (path, persist) => {
                   setBusy(true)
@@ -1079,7 +1096,7 @@ export default function SkillsPage(props: {
 
   async function removeRoot(root: SkillRoot) {
     try {
-      await service.removeRoot(root.path, root.kind === "config" ? "global" : undefined)
+      await service.removeRoot(root.path, root.kind === "config")
       refresh()
       showToast({ variant: "success", title: `Removed ${shortPath(root.path)}` })
     } catch (err) {
@@ -1361,6 +1378,7 @@ function GithubForm(props: { busy: boolean; onCancel: () => void; onInstall: (ur
 
 function FolderForm(props: {
   busy: boolean
+  project: boolean
   onCancel: () => void
   onAdd: (path: string, persist?: "global" | "project") => void
 }): JSX.Element {
@@ -1379,18 +1397,20 @@ function FolderForm(props: {
         placeholder="/data/team-skills or ~/skills"
         mono
       />
-      <label class="skills-workspace__form-choice">
-        <span>Keep it</span>
-        <select
-          aria-label="How long to keep this folder"
-          value={persist()}
-          onChange={(event) => setPersist(event.currentTarget.value as "session" | "global" | "project")}
-        >
-          <option value="global">Always (saved to your config)</option>
-          <option value="project">For this project (saved to the project config)</option>
-          <option value="session">Until the server restarts</option>
-        </select>
-      </label>
+      <Show when={props.project}>
+        <label class="skills-workspace__form-choice">
+          <span>Keep it</span>
+          <select
+            aria-label="How long to keep this folder"
+            value={persist()}
+            onChange={(event) => setPersist(event.currentTarget.value as "session" | "global" | "project")}
+          >
+            <option value="global">Always (saved to your config)</option>
+            <option value="project">For this project (saved to the project config)</option>
+            <option value="session">Until the server restarts (this project)</option>
+          </select>
+        </label>
+      </Show>
       <p class="skills-workspace__form-note">
         <Icon name="shield" size="small" />A same-named skill in this folder wins over the bundled and personal copies.
       </p>

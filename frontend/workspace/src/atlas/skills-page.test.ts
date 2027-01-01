@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { installFromGit } from "./skills-settings"
+import type { OpenScienceClient } from "@synsci/sdk/v2/client"
+import { installFromGit, removeSkillFolder } from "./skills-settings"
 import { skillIconFor } from "./skill-icon"
 
 const source = () => readFileSync(fileURLToPath(new URL("./SkillsPage.tsx", import.meta.url)), "utf8")
@@ -54,4 +55,33 @@ test("global skill installation does not select a filesystem project", async () 
   expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({
     url: "https://github.com/example/science-skills",
   })
+})
+
+test("removing a saved folder reaches the config that holds it", async () => {
+  const run = async (held: Array<"global" | "project">, project: boolean) => {
+    const asked: Array<string | undefined> = []
+    const client = {
+      settings: {
+        skills: {
+          removeRoot: async (input: { path: string; persist?: "global" | "project" }) => {
+            asked.push(input.persist)
+            const at = held.findIndex((item) => item === input.persist)
+            if (at === -1) throw new Error("not a registered skill root")
+            held.splice(at, 1)
+            return { data: { roots: held.map(() => ({ path: input.path })) } }
+          },
+        },
+      },
+    } as unknown as OpenScienceClient
+    const error = await removeSkillFolder(client, "/pack", true, project).then(
+      () => undefined,
+      (cause: Error) => cause.message,
+    )
+    return { asked, held, error }
+  }
+  expect(await run(["global"], true)).toEqual({ asked: ["global"], held: [], error: undefined })
+  expect(await run(["project"], true)).toEqual({ asked: ["global", "project"], held: [], error: undefined })
+  expect(await run(["global", "project"], true)).toEqual({ asked: ["global", "project"], held: [], error: undefined })
+  expect((await run([], true)).error).toContain("not a registered")
+  expect((await run([], false)).error).toContain("not a registered")
 })

@@ -88,7 +88,7 @@ Use `openscience skill edit leakage-checks` to revise it. `validate --strict` al
 
 ## Register a local skill directory
 
-A team pack, a vendor's collection or an air-gapped mirror can join the library without editing a config file or restarting. In **Customize → Skills**, choose **Add skill → Add a local folder**, enter the path and whether to keep it always (your config), for this project (the project config) or until the server restarts; the folder then appears under Sources with a remove control. The same is available through the API and SDK; the skills are scanned at once, nested category folders included:
+A team pack, a vendor's collection or an air-gapped mirror can join the library without editing a config file or restarting. In **Customize → Skills**, choose **Add skill → Add a local folder**, enter the path and whether to keep it always (your config), for the open project (the project config) or until the server restarts. Without an open project the folder is kept always. The folder then appears under Sources with a remove control. The same is available through the API and SDK; the skills are scanned at once, nested category folders included:
 
 ```bash
 curl -X POST http://127.0.0.1:4096/settings/skills/paths \
