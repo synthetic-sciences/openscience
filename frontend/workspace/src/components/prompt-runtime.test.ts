@@ -5,7 +5,7 @@ import { createOpenScienceClient } from "@synsci/sdk/v2/client"
 import { submitComposerPrompt, type ComposerPromptInput } from "./prompt-runtime"
 
 type Recorded = { method?: string; path: string; body?: unknown; headers: IncomingMessage["headers"] }
-type Reply = { status: number; body?: unknown } | "disconnect"
+type Reply = { status: number; body?: unknown } | "disconnect" | "cut"
 
 async function host(reply: (request: Recorded) => Reply | Promise<Reply>) {
   const requests: Recorded[] = []
@@ -31,6 +31,11 @@ async function host(reply: (request: Recorded) => Reply | Promise<Reply>) {
     const result = await reply(recorded)
     if (result === "disconnect") {
       request.socket.destroy()
+      return
+    }
+    if (result === "cut") {
+      response.writeHead(202, { "Content-Type": "application/json", "Content-Length": "100" })
+      response.write('{"runID":', () => request.socket.destroy())
       return
     }
     response.writeHead(result.status, { "Content-Type": "application/json" })
@@ -145,7 +150,7 @@ for (const body of [{}, { ...capabilities, protocolVersion: "2.0" }, { ...capabi
   })
 }
 
-for (const result of [{ status: 404 }, { status: 500 }, "disconnect"] as const) {
+for (const result of [{ status: 404 }, { status: 500 }] as const) {
   test(`runtime submission ${JSON.stringify(result)} never retries through the legacy route`, async () => {
     await using server = await host((request) =>
       request.method === "GET" ? { status: 200, body: capabilities } : result,
@@ -154,6 +159,29 @@ for (const result of [{ status: 404 }, { status: 500 }, "disconnect"] as const) 
     expect(server.requests.map((request) => request.path)).toEqual(["/runtime/capabilities", "/runtime/prompt"])
   })
 }
+
+test("a lost connection sends the same request again until the server answers", async () => {
+  await using server = await host((request) => {
+    if (request.method === "GET") return { status: 200, body: capabilities }
+    if (server.requests.length === 2) return "disconnect"
+    return server.requests.length === 3 ? "cut" : accepted()
+  })
+  await submitComposerPrompt(server.client, input)
+  const sent = server.requests.slice(1)
+  expect(sent.map((request) => request.path)).toEqual(["/runtime/prompt", "/runtime/prompt", "/runtime/prompt"])
+  // The server counts requests with one ID and one content as a single message.
+  for (const request of sent) expect(request.body).toEqual(sent[0].body)
+})
+
+test("a server that stays away fails the send on the same route", async () => {
+  await using server = await host((request) =>
+    request.method === "GET" ? { status: 200, body: capabilities } : "disconnect",
+  )
+  await expect(submitComposerPrompt(server.client, input, undefined, undefined, 1_500)).rejects.toBeDefined()
+  const sent = server.requests.slice(1)
+  expect(sent.length).toBeGreaterThan(1)
+  expect(new Set(sent.map((request) => request.path))).toEqual(new Set(["/runtime/prompt"]))
+})
 
 test("a dropped capabilities connection does not assume an older server", async () => {
   await using server = await host(() => "disconnect")

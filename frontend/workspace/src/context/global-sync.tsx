@@ -1037,7 +1037,7 @@ function createGlobalSync() {
     const existing = children[directory]
     if (!existing) return
     const [store, setStore] = existing
-    const loaded = Object.entries(store.message).filter(([, messages]) => messages.length > 0)
+    const loaded = Object.entries(store.message)
     if (!loaded.length) return
 
     const client = sdkFor(directory, store.project)
@@ -1065,7 +1065,8 @@ function createGlobalSync() {
             const next = nextReconnectHydrationLimit({
               limit,
               snapshotCount: items.length,
-              overlapsCached: items.some((item) => anchors.has(item.info.id)),
+              // A chat that was empty has no history that could miss a part.
+              overlapsCached: !anchors.size || items.some((item) => anchors.has(item.info.id)),
             })
             if (next === undefined) break
             limit = next

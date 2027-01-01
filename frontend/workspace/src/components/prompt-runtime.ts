@@ -14,6 +14,7 @@ export async function submitComposerPrompt(
   input: ComposerPromptInput,
   signal?: AbortSignal,
   onSubmit?: () => void,
+  patience = 30_000,
 ): Promise<void> {
   signal?.throwIfAborted()
   if (input.agent !== "research") {
@@ -49,5 +50,16 @@ export async function submitComposerPrompt(
   }
 
   onSubmit?.()
-  await client.runtime.prompt({ ...input, requestID: input.messageID }, { throwOnError: true, signal })
+  // Without an answer, the server may already have the message. Sending the same
+  // request again is safe: it starts the run once and returns that run each time.
+  const deadline = Date.now() + patience
+  while (true) {
+    const result = await client.runtime
+      .prompt({ ...input, requestID: input.messageID }, { throwOnError: false, responseStyle: "fields", signal })
+      // The connection can also break in the middle of the answer.
+      .catch((error: unknown) => ({ error, response: undefined }))
+    if (result.response?.ok && result.error === undefined) return
+    if (signal?.aborted || result.response || Date.now() >= deadline) throw result.error
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+  }
 }
