@@ -32,6 +32,11 @@ test("yields the events in order, reports each one as read, and ends with the so
   expect(reads.count).toBe(3)
 })
 
+test("skips opening the socket when the page has already cancelled the connection", async () => {
+  using server = serve(() => {})
+  expect(await openEventSocket<Event>({ url: server.url, signal: AbortSignal.abort() })).toBeUndefined()
+})
+
 test("gives nothing when the server does not accept a WebSocket", async () => {
   using server = serve(() => {})
   const signal = new AbortController().signal

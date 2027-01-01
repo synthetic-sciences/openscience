@@ -22,6 +22,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - **Security:** when you remove a saved permission, it also stops in the other projects that are open, and in another OpenScience that runs at the same time. Before, they kept it until they were opened again, and a later approval there could save it again. A new "always" approval now also reaches projects that are already open.
 - An approval card, a question or the Stop button no longer goes away when it appears while the page loads or reconnects. A finished chat no longer looks busy after that.
 - You can now open more than six OpenScience tabs in one browser. Before, the seventh tab did not open, and no tab could send a message.
+- If your browser blocks the WebSocket connection, live updates now continue over HTTP.
 - A `/skill` no longer loads again and again without an answer when you use it a second time in a chat, when it fails to load, or when you deny it.
 - A local connector installed outside the open project now starts when its command is the program itself, such as `/path/to/node_modules/.bin/name`. Before, the sandbox hid the packages that it needs.
 - **Security:** a local connector started with `node /path/to/node_modules/.bin/name` no longer reads the files beside that `node_modules` folder.
