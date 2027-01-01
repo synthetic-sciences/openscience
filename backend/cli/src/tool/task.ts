@@ -19,6 +19,7 @@ import { SubtaskAttachments } from "@/session/subtask-attachments"
 import { TaskEvidence } from "./task-evidence"
 import { PayloadIntegrity } from "./payload-integrity"
 import { CredentialRevocation } from "@/credentials/revocation"
+import { SessionRestart } from "@/session/restart"
 import { Log } from "@/util/log"
 import { FileLease } from "@/util/file-lease"
 import { SessionWake } from "@/session/wake"
@@ -476,6 +477,7 @@ export function classifyTaskOutcome(input: {
   if (
     MessageV2.AbortedError.isInstance(input.error) ||
     CredentialRevocation.interruption(input.error) !== undefined ||
+    SessionRestart.interruption(input.error) !== undefined ||
     (input.error instanceof Error && input.error.name === "AbortError")
   ) {
     return { outcome: "partial", stopReason: "cancelled" }
