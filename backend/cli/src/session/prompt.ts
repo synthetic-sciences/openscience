@@ -1757,7 +1757,9 @@ export namespace SessionPrompt {
         assistantMessage.time.completed = Date.now()
         await Session.updateMessage(assistantMessage)
 
-        if (task.command) {
+        // After Stop the person decides what comes next. A pause for an update goes on.
+        const stopped = abort.aborted && !SessionRestart.interruption(abort.reason)
+        if (task.command && !stopped) {
           // Add synthetic user message to prevent certain reasoning models from erroring
           // If we create assistant messages w/ out user ones following mid loop thinking signatures
           // will be missing and it can cause errors for models like gemini for example
