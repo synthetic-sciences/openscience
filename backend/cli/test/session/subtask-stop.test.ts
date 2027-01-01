@@ -107,3 +107,18 @@ test("after an update pause, a command still continues", async () => {
     },
   )
 }, 30_000)
+
+test("after an update that is refused, a command also continues", async () => {
+  await interrupted(
+    async () => {
+      await SessionPrompt.pauseForRestart()
+      await SessionPrompt.resumePaused()
+    },
+    async ({ sessionID, bodies }) => {
+      const answer = async () => JSON.stringify((await Session.messages({ sessionID })).at(-1)!.parts)
+      for (let n = 0; n < 200 && !(await answer()).includes("Done."); n++) await Bun.sleep(25)
+      expect(await answer()).toContain("Done.")
+      expect(bodies.at(-1)).toContain(CONTINUE)
+    },
+  )
+}, 30_000)

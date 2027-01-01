@@ -214,6 +214,10 @@ export namespace SessionPrompt {
     return processActive.size
   }
 
+  /** Turns that have not returned yet. A pause gives the session up at once, but
+   * its turn still writes what it leaves behind. */
+  const unreturned = new Set<AbortSignal>()
+
   const state = Instance.state(
     () => {
       const data: Record<
@@ -459,7 +463,7 @@ export namespace SessionPrompt {
   /** Continue the turns that pauseForRestart stopped, because no restart follows. */
   export async function resumePaused() {
     // A tool can need a moment to stop, and its turn cannot continue before.
-    for (let n = 0; n < 600 && activeCount(); n++) await Bun.sleep(100)
+    for (let n = 0; n < 600 && (activeCount() || unreturned.size); n++) await Bun.sleep(100)
     await Instance.each(() => resumeInterrupted())
   }
 
@@ -2530,7 +2534,11 @@ export namespace SessionPrompt {
   /** Answer the session's messages under the controller that already owns it,
    * then give the session up. */
   async function turn(sessionID: string, abort: AbortSignal): Promise<MessageV2.WithParts> {
-    using _ = defer(() => cancel(sessionID, abort, completed))
+    unreturned.add(abort)
+    using _ = defer(() => {
+      unreturned.delete(abort)
+      cancel(sessionID, abort, completed)
+    })
     const session = await Session.get(sessionID)
 
     const run = async () => {

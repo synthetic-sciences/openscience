@@ -124,8 +124,12 @@ test("a report that no turn can answer waits for the person, and the chat says s
     await SessionWake.deliver({ sessionID, agent: "research", model, text: "The worker stopped.", describe: "worker" })
     open()
     expect(requests()).toBe(1)
-    const part = (await Session.messages({ sessionID })).at(-1)!.parts[0]
-    expect(part.type === "text" && part.metadata?.["openscience.waiting"]).toContain("has not read")
+    // The message also has an empty text part, in no fixed order.
+    const parts = (await Session.messages({ sessionID })).at(-1)!.parts
+    const notices = parts.flatMap((part) =>
+      part.type === "text" ? (part.metadata?.["openscience.waiting"] ?? []) : [],
+    )
+    expect(notices).toEqual([expect.stringContaining("has not read")])
   })
 })
 
