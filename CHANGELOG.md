@@ -17,10 +17,11 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - "Pause and restart" for an update no longer leaves a message without an answer when the message waited during the final check.
 - When a check that your request asked for needs your approval after the answer is finished, the conversation now shows the card to allow or deny it.
 - When you deny such a check, OpenScience no longer asks for it again in the same turn.
+- **Security:** when you remove a saved permission, it also stops in the other projects that are open, and in another OpenScience that runs at the same time. Before, they kept it until they were opened again, and a later approval there could save it again. A new "always" approval now also reaches projects that are already open.
 - An approval card, a question or the Stop button no longer goes away when it appears while the page loads or reconnects. A finished chat no longer looks busy after that.
 - A `/skill` no longer loads again and again without an answer when you use it a second time in a chat, when it fails to load, or when you deny it.
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
-- **Security:** when you remove a saved permission, it also stops in the other projects that are open, and in another OpenScience that runs at the same time. Before, they kept it until they were opened again, and a later approval there could save it again. A new "always" approval now also reaches projects that are already open.
+- Stop while a `/skill` waits for your permission now ends the turn. Before, the chat kept showing "Thinking" and the Stop button until you sent a new message.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
 - Stop now also ends a check that your request asked for, such as `sh check.sh`, when that check is running.
 - **Security:** formatters, language servers and local connectors keep to the sandbox. Before, a file or a setting in a project could run code outside it when one of them started. In the installed app, formatters and language servers that run through Bun, such as Prettier, start again.
