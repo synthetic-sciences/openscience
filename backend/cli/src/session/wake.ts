@@ -53,9 +53,14 @@ export namespace SessionWake {
     return messages.some((item) => item.info.role === "assistant" && (item.info.parentID ?? "") >= id)
   }
 
-  /** Run the session's loop until it has answered this message. */
-  export async function answer(input: { sessionID: string; messageID: string }) {
+  /** Run the session's loop until it has answered this message, or until the
+   * person stops the session. `stops` is the count from before the message. */
+  export async function answer(
+    input: { sessionID: string; messageID: string },
+    stops = SessionPrompt.stops(input.sessionID),
+  ) {
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (SessionPrompt.stops(input.sessionID) !== stops) return false
       await SessionPrompt.loop(input.sessionID).catch(() => undefined)
       const messages = await Session.messages({ sessionID: input.sessionID })
       if (answered(messages, input.messageID)) return true
@@ -76,6 +81,7 @@ export namespace SessionWake {
     source?: Source
     label?: string
   }) {
+    const stops = SessionPrompt.stops(input.sessionID)
     const settings = await inherited(input.sessionID)
     const message = await SessionPrompt.prompt({
       sessionID: input.sessionID,
@@ -93,7 +99,7 @@ export namespace SessionWake {
         },
       ],
     })
-    if (await answer({ sessionID: input.sessionID, messageID: message.info.id })) return
+    if (await answer({ sessionID: input.sessionID, messageID: message.info.id }, stops)) return
     log.warn("a detached completion was recorded but the session did not answer it", {
       sessionID: input.sessionID,
       what: input.describe,
