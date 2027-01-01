@@ -1115,6 +1115,18 @@ function createGlobalSync() {
     }
   }
 
+  /** Read the changed files of each session again that already shows them. */
+  async function refreshLoadedDiffs(directory: string) {
+    const existing = children[directory]
+    if (!existing) return
+    const [store, setStore] = existing
+    const client = sdkFor(directory, store.project)
+    for (const sessionID of Object.keys(store.session_diff)) {
+      const response = await client.session.diff({ sessionID })
+      if (response.data) setStore("session_diff", sessionID, reconcile(response.data, { key: "file" }))
+    }
+  }
+
   let skillRefreshVersion = 0
   const receive = (e: GlobalEvent) => {
     const directory = e.name
@@ -1141,6 +1153,9 @@ function createGlobalSync() {
             push(directory)
             void refreshLoadedMessages(directory).catch((error) =>
               console.warn("Failed to backfill loaded transcripts after reconnect", { directory, error }),
+            )
+            void refreshLoadedDiffs(directory).catch((error) =>
+              console.warn("Failed to read changed files after reconnect", { directory, error }),
             )
           }
           return
