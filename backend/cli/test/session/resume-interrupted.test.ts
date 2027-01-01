@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Global } from "../../src/global"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { RunPaths } from "../../src/sandbox/run-paths"
@@ -290,3 +293,87 @@ test("a run with sandbox paths leaves an interrupted session for a normal proces
     fixture.instance.stop(true)
   }
 })
+
+/** A chat whose turn ended after it started a worker in the background. */
+async function leadWithBackgroundWorker(directory: string, at: number) {
+  const lead = await Session.create({ workspace: "project" })
+  const worker = await Session.create({ parentID: lead.id, title: "Review churn evaluation (@ml subagent)" })
+  const turn = await interruptedTurn(lead.id, directory, worker.id, at)
+  const message = (await Session.messages({ sessionID: lead.id })).at(-1)!
+  const call = message.parts.find((part) => part.type === "tool")!
+  if (message.info.role !== "assistant" || call.type !== "tool" || call.state.status !== "running") throw new Error()
+  await Session.updatePart({
+    ...call,
+    state: {
+      status: "completed",
+      input: call.state.input,
+      title: "Review churn evaluation",
+      output: "The task is working in the background.",
+      time: { start: at + 2, end: at + 3 },
+      metadata: { sessionId: worker.id, background: true, jobId: worker.id },
+    },
+  })
+  await Session.updateMessage({ ...message.info, finish: "stop", time: { ...message.info.time, completed: at + 4 } })
+  return { lead, worker, turn }
+}
+
+/** The lease of a session's loop, held by a process that is gone. */
+async function deadLease(projectID: string, sessionID: string) {
+  const file = SessionPrompt.loopLeasePath(projectID, sessionID)
+  expect(file.startsWith(Global.Path.data)).toBe(true)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const gone = Bun.spawnSync(["true"]).pid
+  await fs.writeFile(file, JSON.stringify({ pid: gone, token: crypto.randomUUID(), created: Date.now() }))
+}
+
+for (const between of [false, true]) {
+  test(`a restart tells the chat that its background worker stopped ${between ? "between two steps" : "in an answer"}`, async () => {
+    const fixture = provider()
+    try {
+      await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+      await Instance.provide({
+        directory: tmp.path,
+        init: trustProject,
+        fn: async () => {
+          const now = Date.now()
+          const { lead, worker } = await leadWithBackgroundWorker(tmp.path, now - 60_000)
+          await interruptedTurn(worker.id, tmp.path, worker.id, now - 50_000)
+          if (between) {
+            const step = (await Session.messages({ sessionID: worker.id })).at(-1)!.info
+            if (step.role !== "assistant") throw new Error()
+            await Session.updateMessage({ ...step, finish: "tool-calls", time: { ...step.time, completed: now } })
+            await deadLease(lead.projectID, worker.id)
+          }
+
+          expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+
+          const reply = async () => (await Session.messages({ sessionID: lead.id })).at(-1)!
+          for (let n = 0; n < 200 && fixture.calls() === 0; n++) await Bun.sleep(25)
+          for (let n = 0; n < 200 && !(await reply()).parts.some((part) => part.type === "text"); n++)
+            await Bun.sleep(25)
+          const messages = await Session.messages({ sessionID: lead.id })
+          const report = messages.filter((message) => message.info.role === "user")
+          expect(report).toHaveLength(2)
+          expect(JSON.stringify(report[1].parts)).toContain("will not report")
+          expect(JSON.stringify(report[1].parts)).toContain(worker.id)
+          expect(JSON.stringify((await reply()).parts)).toContain("Picked the work back up.")
+          // The card shows a stop, as it does when the person stops the worker.
+          const card = messages.flatMap((message) => message.parts).find((part) => part.type === "tool")
+          expect(card?.type === "tool" && card.state.status === "completed" && card.state.metadata).toMatchObject({
+            background: true,
+            outcome: "partial",
+            stopReason: "cancelled",
+          })
+
+          // A later restart says nothing again.
+          const calls = fixture.calls()
+          await SessionPrompt.resumeInterrupted(now)
+          await Bun.sleep(200)
+          expect(fixture.calls()).toBe(calls)
+        },
+      })
+    } finally {
+      fixture.instance.stop(true)
+    }
+  })
+}

@@ -553,6 +553,53 @@ export function backgroundTasks() {
   return background.size
 }
 
+/** The call in the lead's transcript that started this worker in the background and
+ * has no outcome yet. */
+async function openBackgroundCall(worker: Session.Info) {
+  if (!worker.parentID) return
+  const messages = await Session.messages({ sessionID: worker.parentID })
+  for (const message of messages.toReversed()) {
+    for (const part of message.parts) {
+      if (part.type !== "tool" || part.state.status !== "completed") continue
+      const metadata = part.state.metadata
+      if (metadata.background !== true || metadata.jobId !== worker.id) continue
+      if (metadata.outcome === undefined && message.info.role === "assistant")
+        return { info: message.info, part, state: part.state }
+      return
+    }
+  }
+}
+
+/** Close the card of a background worker that ended with its process. Returns the
+ * report for the lead, which was told that one will arrive. */
+export async function closeLostBackgroundTask(worker: Session.Info) {
+  const call = await openBackgroundCall(worker)
+  if (!call) return
+  const outcome = classifyTaskOutcome({ error: new MessageV2.AbortedError({ message: "" }).toObject() })
+  await Session.updatePart({
+    ...call.part,
+    state: { ...call.state, metadata: { ...call.state.metadata, ...outcome } },
+  })
+  return () =>
+    SessionWake.deliver({
+      sessionID: call.info.sessionID,
+      agent: call.info.agent,
+      model: { providerID: call.info.providerID, modelID: call.info.modelID },
+      text: renderTaskOutput({
+        sessionID: worker.id,
+        state: "error",
+        summary: `Background task stopped: ${call.state.title}`,
+        text: [
+          SubagentResult.describe(outcome.outcome, outcome.stopReason),
+          "OpenScience stopped while this worker was running. The worker did not finish and will not report.",
+          "Its work so far is saved. Continue this task_id if the result is still needed, or finish the work yourself.",
+          `task_id: ${worker.id}`,
+        ].join("\n\n"),
+      }),
+      describe: `background task ${worker.id}`,
+    })
+}
+
 const JOINED =
   "Waited for this background worker to finish; its report follows. The new brief was not sent to it: resume with this task_id if a follow-up is still needed."
 

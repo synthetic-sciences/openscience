@@ -49,7 +49,7 @@ import { NamedError } from "@synsci/util/error"
 import { fn } from "@synsci/util/fn"
 import { SessionProcessor } from "./processor"
 import { interruptionReceipt } from "./tool-outcome"
-import { cancelBackgroundTasks, normalizeTaskAttemptInput, TaskTool } from "@/tool/task"
+import { cancelBackgroundTasks, closeLostBackgroundTask, normalizeTaskAttemptInput, TaskTool } from "@/tool/task"
 import { SkillTool } from "@/tool/skill"
 import { Skill } from "@/skill"
 import { Tool } from "@/tool/tool"
@@ -355,11 +355,14 @@ export namespace SessionPrompt {
   /**
    * Sessions the previous process left mid-turn: a lead that was working
    * when the server restarted picks its loop back up, a worker whose lead is
-   * gone is closed with the reason. Nothing here spends on a session that
+   * gone is closed with the reason, and the lead of a background worker hears
+   * that it stopped. Nothing here spends on a session that
    * has been quiet longer than the window. Runs once per project at warmup.
    */
   export async function resumeInterrupted(now = Date.now()) {
     const resumed: string[] = []
+    const turns = new Map<string, Promise<unknown>>()
+    const lost: Session.Info[] = []
     // Another session must not work with the extra folders and hosts of this run. Nothing
     // is closed, so a process without them still picks it up.
     if (RunPaths.flagged()) return resumed
@@ -382,7 +385,12 @@ export namespace SessionPrompt {
         // for the next one, or a finished answer for its final checks. Only a turn
         // that its process left behind starts it: after Stop or a failure it stays.
         const newest = messages.at(-1)?.info
-        if (session.parentID || !newest) continue
+        if (session.parentID) {
+          // Between two steps a worker has nothing open to close.
+          if (await FileLease.leftover(loopLeasePath(session.projectID, session.id))) lost.push(session)
+          continue
+        }
+        if (!newest) continue
         if (newest.role === "assistant") {
           if (!newest.finish || newest.error || shellCommand(messages, newest)) continue
           // The journal keeps the dead run open until the next run, so only the
@@ -399,13 +407,25 @@ export namespace SessionPrompt {
           }).toObject(),
           time: { ...last.time, completed: now },
         })
+        lost.push(session)
         continue
       }
       log.info("resuming a session the previous process left mid-turn", { sessionID: session.id })
       resumed.push(session.id)
-      detached(() => loop(session.id)).catch((error) =>
+      const turn = detached(() => loop(session.id)).catch((error) =>
         log.warn("interrupted session did not resume", { sessionID: session.id, error }),
       )
+      turns.set(session.id, turn)
+    }
+    for (const worker of lost) {
+      const report = await closeLostBackgroundTask(worker).catch((error) => {
+        log.warn("lost background task was not closed", { sessionID: worker.id, error })
+      })
+      if (!report) continue
+      // A report is a new turn: a lead that picks its own turn up ends that first.
+      void Promise.resolve(turns.get(worker.parentID!))
+        .then(() => detached(report))
+        .catch((error) => log.warn("lost background task was not reported", { sessionID: worker.id, error }))
     }
     return resumed
   }

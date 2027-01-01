@@ -34,6 +34,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - When **Pause and restart** for an app update cannot restart OpenScience, the paused turns continue at once. Before, they stayed stopped until the next start.
 - A provider sign-in that you have started is no longer lost when another credential is saved before you finish it.
 - A worker that stops for **Pause and restart** is no longer reported to the chat as a provider error.
+- When OpenScience stops unexpectedly while a background worker runs, the chat now hears after the restart that the worker stopped, and its card no longer says "Completed".
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
 - Stop while a `/skill` waits for your permission now ends the turn. Before, the chat kept showing "Thinking" and the Stop button until you sent a new message.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.
