@@ -1,5 +1,6 @@
 import type { Study } from "@synsci/sdk/v2/client"
 import { expect, test } from "./fixtures"
+import { plainEventStream } from "./utils"
 
 test("picture in picture follows one study across tools, keeps its score through outages and restores the chosen tab", async ({
   page,
@@ -46,6 +47,7 @@ test("picture in picture follows one study across tools, keeps its score through
     },
   )
   const update = Promise.withResolvers<void>()
+  await plainEventStream(page)
   await page.route(
     "**/global/event",
     async (route) => {

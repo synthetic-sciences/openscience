@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { websocket } from "hono/bun"
 import path from "path"
 import { GlobalBus } from "../../src/bus/global"
 import { Instance } from "../../src/project/instance"
@@ -242,5 +243,53 @@ describe("global.event", () => {
         await reader.cancel().catch(() => undefined)
       },
     })
+  }, 30_000)
+
+  test("a WebSocket gets the same events, holds back when it is not read, and refuses other websites", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request, server) => Server.App().fetch(request, server),
+      websocket,
+    })
+    const url = `ws://127.0.0.1:${server.port}/global/event`
+    try {
+      const foreign = new WebSocket(url, { headers: { origin: "https://example.com" } } as never)
+      expect(
+        await new Promise(
+          (resolve) => ((foreign.onopen = () => resolve("open")), (foreign.onclose = () => resolve("refused"))),
+        ),
+      ).toBe("refused")
+
+      const socket = new WebSocket(url)
+      const seen: Frame[] = []
+      const reading = { on: false }
+      socket.onmessage = (event) => {
+        seen.push(JSON.parse(String(event.data)))
+        if (reading.on) socket.send("")
+      }
+      const until = async (done: () => boolean) => {
+        for (let count = 0; count < 200 && !done(); count++) await Bun.sleep(10)
+        return done()
+      }
+      expect(await until(() => seen.length === 1)).toBe(true)
+      expect(seen[0].payload.type).toBe(CONNECTED)
+      for (let n = 0; n < 200; n++)
+        GlobalBus.emit("event", { directory: "global", payload: { type: PING, properties: { n } } })
+      await until(() => seen.length >= 64)
+      await Bun.sleep(100)
+      expect(seen).toHaveLength(64)
+      // The page reads again, and everything else arrives in order.
+      reading.on = true
+      for (let count = 0; count < 64; count++) socket.send("")
+      expect(await until(() => seen.length === 201)).toBe(true)
+      expect(seen.slice(1).map((frame) => frame.payload.properties.n)).toEqual(Array.from({ length: 200 }, (_, n) => n))
+
+      const listeners = GlobalBus.listenerCount("event")
+      socket.close()
+      expect(await until(() => GlobalBus.listenerCount("event") === listeners - 1)).toBe(true)
+    } finally {
+      await server.stop(true)
+    }
   }, 30_000)
 })
