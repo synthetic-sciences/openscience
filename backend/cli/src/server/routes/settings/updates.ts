@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { Installation } from "../../../installation"
 import { lazy } from "@synsci/util/lazy"
+import { Log } from "../../../util/log"
 import { SelfRestart } from "../../../process/self-restart"
 import { SessionPrompt } from "../../../session/prompt"
 import { ComputeJobs } from "../../../compute/jobs"
@@ -264,6 +265,7 @@ export const UpdatesSettingsRoutes = lazy(() =>
         if (desktop?.phase === "restart_blocked" && desktop.version) {
           return c.json(await Installation.applyDesktopUpdate(desktop.version), 202)
         }
+        let paused = false
         const outcome = await AuthoritySignal.exclusive(async () => {
           const blockersNow = () =>
             desktopUpdateBlockers({
@@ -277,6 +279,7 @@ export const UpdatesSettingsRoutes = lazy(() =>
           // jobs, terminals and kernels hold state no resume can rebuild, so
           // they still have to finish first.
           if (blockers.length && mode === "now" && SessionPrompt.activeCount()) {
+            paused = true
             await SessionPrompt.pauseForRestart()
             const settled = Date.now() + 5_000
             while (SessionPrompt.activeCount() && Date.now() < settled) await Bun.sleep(100)
@@ -310,7 +313,13 @@ export const UpdatesSettingsRoutes = lazy(() =>
           } finally {
             release?.()
           }
-        })
+        }).catch((error) => ({ error: error instanceof Error ? error.message : String(error) }))
+        // No restart comes that would continue the paused turns.
+        if ("error" in outcome && paused) {
+          void SessionPrompt.resumePaused().catch((error) =>
+            Log.Default.error("turns paused for an update did not continue", { error }),
+          )
+        }
         if ("error" in outcome) return c.json(Failure.parse(outcome), 409)
         return c.json(outcome.value, 202)
       },
