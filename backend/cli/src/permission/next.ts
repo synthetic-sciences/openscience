@@ -299,10 +299,27 @@ export namespace PermissionNext {
   const GLOBAL_KEY = ["permission-standing", "global"]
   const projectKey = () => ["permission-standing", Instance.project.id]
 
+  // One copy for all open projects: a permission that is removed in one must
+  // not stay active in another.
+  const lists = new Map<string, Standing[]>()
+  const standingIn = (scope: StandingScope) =>
+    lists.get((scope === "global" ? GLOBAL_KEY : projectKey()).join("/")) ?? []
+
+  async function changeStanding(scope: StandingScope, change: (entries: Standing[]) => Standing[]) {
+    const key = scope === "global" ? GLOBAL_KEY : projectKey()
+    lists.set(key.join("/"), await Storage.upsert<Standing[]>(key, (current) => change(current ?? [])))
+  }
+
+  /** Read the stored lists again: another running OpenScience can change them. */
+  async function refreshStanding() {
+    for (const key of [projectKey(), GLOBAL_KEY]) {
+      lists.set(key.join("/"), await Storage.read<Standing[]>(key).catch(() => [] as Standing[]))
+    }
+  }
+
   const state = Instance.state(
     async () => {
-      const project = await Storage.read<Standing[]>(projectKey()).catch(() => [] as Standing[])
-      const global = await Storage.read<Standing[]>(GLOBAL_KEY).catch(() => [] as Standing[])
+      await refreshStanding()
 
       const pending: Record<
         string,
@@ -318,7 +335,6 @@ export namespace PermissionNext {
 
       return {
         pending,
-        standing: { project, global },
         // "Allow for this conversation" grants, keyed by sessionID. In-memory on
         // purpose: the scope ends with the conversation.
         session: {} as Record<string, Ruleset>,
@@ -350,8 +366,8 @@ export namespace PermissionNext {
   function approvals(s: State, sessionID: string, turn?: string): Ruleset {
     const current = s.turn[sessionID]
     return merge(
-      asRules(s.standing.global),
-      asRules(s.standing.project),
+      asRules(standingIn("global")),
+      asRules(standingIn("project")),
       s.session[sessionID] ?? [],
       turn !== undefined && current?.turn === turn ? current.rules : [],
     )
@@ -438,14 +454,9 @@ export namespace PermissionNext {
       ...(s.session[sessionID] ?? [])
         .filter((rule) => rule.permission === permission && rule.action === "allow" && ALLOWANCE.test(rule.pattern))
         .map((rule) => ({ pattern: rule.pattern, scope: "session" as const, created: undefined })),
-      ...durable("project", s.standing.project),
-      ...durable("global", s.standing.global),
+      ...durable("project", standingIn("project")),
+      ...durable("global", standingIn("global")),
     ]
-  }
-
-  async function persist(s: State) {
-    await Storage.write(projectKey(), s.standing.project)
-    await Storage.write(GLOBAL_KEY, s.standing.global)
   }
 
   const FilesystemMetadata = z.object({
@@ -533,36 +544,44 @@ export namespace PermissionNext {
       request.permission === "external_directory" && !(await ProjectTrust.allowed(Instance.project))
         ? ruleset.filter((rule) => !(rule.action === "allow" && Wildcard.match(request.permission, rule.permission)))
         : ruleset
-    const granted = approvals(s, request.sessionID, turnOf(request))
-    const policy = REMOTE_PLAN.has(request.permission)
-      ? configured.filter((rule) => rule.action !== "allow")
-      : spendFilter(request.permission, configured)
-    const rules = REMOTE_PLAN.has(request.permission)
-      ? merge(
-          configured.filter((rule) => rule.action !== "allow"),
-          spendFilter(request.permission, granted),
-        )
-      : spendFilter(request.permission, merge(configured, granted))
-    const approved = spendFilter(request.permission, granted)
-    const evaluated = (request.patterns ?? []).map((pattern) => {
-      const base = evaluate(request.permission, pattern, rules)
-      const rule = {
-        ...base,
-        action:
-          mode || PERSON.includes(request.permission)
-            ? decide({
-                mode: mode ?? "full",
-                permission: request.permission,
-                pattern,
-                policy,
-                approved,
-                metadata: request.metadata,
-              })
-            : base.action,
-      }
-      log.debug("evaluated", { permission: request.permission, pattern, action: rule })
-      return rule
-    })
+    const check = () => {
+      const granted = approvals(s, request.sessionID, turnOf(request))
+      const policy = REMOTE_PLAN.has(request.permission)
+        ? configured.filter((rule) => rule.action !== "allow")
+        : spendFilter(request.permission, configured)
+      const rules = REMOTE_PLAN.has(request.permission)
+        ? merge(
+            configured.filter((rule) => rule.action !== "allow"),
+            spendFilter(request.permission, granted),
+          )
+        : spendFilter(request.permission, merge(configured, granted))
+      const approved = spendFilter(request.permission, granted)
+      return (request.patterns ?? []).map((pattern) => {
+        const base = evaluate(request.permission, pattern, rules)
+        const rule = {
+          ...base,
+          action:
+            mode || PERSON.includes(request.permission)
+              ? decide({
+                  mode: mode ?? "full",
+                  permission: request.permission,
+                  pattern,
+                  policy,
+                  approved,
+                  metadata: request.metadata,
+                })
+              : base.action,
+        }
+        log.debug("evaluated", { permission: request.permission, pattern, action: rule })
+        return rule
+      })
+    }
+    const first = check()
+    // A saved approval may be gone by now, so read the lists again before one allows this.
+    const saved = standingIn("global").length + standingIn("project").length > 0
+    const reread = saved && first.every((rule) => rule.action === "allow")
+    if (reread) await refreshStanding()
+    const evaluated = reread ? check() : first
     signal?.throwIfAborted()
     const denied = evaluated.find((rule) => rule.action === "deny")
     if (denied)
@@ -673,6 +692,7 @@ export namespace PermissionNext {
     ruleset: (request: Request) => Promise<Ruleset | undefined>
   }) {
     const s = await state()
+    await refreshStanding()
     for (const [id, pending] of Object.entries(s.pending)) {
       if (pending.mode === input.mode) continue
       const permission = pending.info.permission
@@ -946,18 +966,14 @@ export namespace PermissionNext {
           throw error
         })
       } else if (permission !== "external_directory") {
-        for (const rule of rules) {
-          const entry: Standing = {
-            id: Identifier.ascending("permission"),
-            permission: rule.permission,
-            pattern: rule.pattern,
-            scope,
-            created: Date.now(),
-          }
-          if (scope === "global") s.standing.global.push(entry)
-          if (scope === "project") s.standing.project.push(entry)
-        }
-        await persist(s)
+        const entries = rules.map((rule): Standing => ({
+          id: Identifier.ascending("permission"),
+          permission: rule.permission,
+          pattern: rule.pattern,
+          scope,
+          created: Date.now(),
+        }))
+        await changeStanding(scope, (current) => [...current, ...entries])
       }
 
       // Folder access never crosses projects, whichever scope was chosen: a
@@ -1003,17 +1019,14 @@ export namespace PermissionNext {
 
   /** Standing approvals for the current project plus the machine-wide ones. */
   export async function standing(): Promise<Standing[]> {
-    const s = await state()
-    return [...s.standing.global, ...s.standing.project]
+    await refreshStanding()
+    return [...standingIn("global"), ...standingIn("project")]
   }
 
   export const revoke = fn(z.object({ id: z.string() }), async (input) => {
-    const s = await state()
-    const before = s.standing.global.length + s.standing.project.length
-    s.standing.global = s.standing.global.filter((entry) => entry.id !== input.id)
-    s.standing.project = s.standing.project.filter((entry) => entry.id !== input.id)
-    if (s.standing.global.length + s.standing.project.length === before) return false
-    await persist(s)
+    const entry = (await standing()).find((item) => item.id === input.id)
+    if (!entry) return false
+    await changeStanding(entry.scope, (current) => current.filter((item) => item.id !== input.id))
     return true
   })
 
