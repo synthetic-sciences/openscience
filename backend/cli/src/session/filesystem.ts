@@ -1569,10 +1569,7 @@ export namespace SessionFilesystem {
         if (Storage.NotFoundError.isInstance(error)) return
         throw error
       })
-      if (record) {
-        await ensure(sessionID)
-        await SessionWorkspace.trash(sessionID)
-      }
+      if (record) await ensure(sessionID)
       await Storage.remove(key(sessionID))
       await FileWatcher.unwatchSession(sessionID).catch(() => {})
       return AuthoritySignal.publish({
@@ -1582,6 +1579,16 @@ export namespace SessionFilesystem {
         scope: "session",
       })
     })
+  }
+
+  /** Move the scratch folder of a removed session to the trash. Call this after the
+   * processes of the session have stopped: Windows does not move a folder in use. */
+  export async function discard(sessionID: string) {
+    const workspace = await SessionWorkspace.get(sessionID).catch((error) => {
+      if (Storage.NotFoundError.isInstance(error)) return
+      throw error
+    })
+    if (workspace) await SessionWorkspace.trash(sessionID)
   }
 
   /** Move stale orphan scratch into recoverable trash and purge trash only

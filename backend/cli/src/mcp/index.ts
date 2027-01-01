@@ -569,7 +569,9 @@ export namespace MCP {
     })
   }
 
-  function localReadRoots(values: string[], cwd: string): string[] {
+  /** The folders that a local server may read in the sandbox: its own package and the
+   * packages it needs. */
+  export function localReadRoots(values: string[], cwd: string): string[] {
     const roots = new Set<string>([cwd])
     const dependencies = (modules: string) => {
       const queue = fs
@@ -622,6 +624,12 @@ export namespace MCP {
             roots.add(modules)
             dependencies(modules)
           }
+          // npm puts the packages that a package needs beside it, so an installed
+          // connector also reads the folder that holds it. Links out of that folder
+          // are not followed: they can lead to projects that it does not need.
+          const parts = cursor.split(path.sep)
+          const outer = parts.indexOf("node_modules")
+          if (outer !== -1) roots.add(parts.slice(0, outer + 1).join(path.sep))
           break
         }
         const parent = path.dirname(cursor)

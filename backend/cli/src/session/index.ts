@@ -539,6 +539,7 @@ export namespace Session {
       // is complete here. Left unsettled, every project opened later replays it.
       await SessionFilesystem.remove(result.id)
         .then((signal) => AuthoritySignal.settle(signal.revision))
+        .then(() => SessionFilesystem.discard(result.id))
         .catch(() => undefined)
       await Storage.remove(["session", Instance.project.id, result.id])
       throw error
@@ -756,6 +757,7 @@ export namespace Session {
           earlier = await AuthoritySignal.pending(signal.event)
         )
           await AuthoritySignal.settle(earlier)
+        await SessionFilesystem.discard(sessionID)
 
         // User data is erased only after every runtime reaper acknowledges the
         // deletion. A crash during this phase leaves the tombstone last, so the
