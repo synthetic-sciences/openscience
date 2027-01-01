@@ -1765,6 +1765,41 @@ describe("execution inspection", () => {
   })
 })
 
+test("a report that waits for the person shows under the answer until the agent reads it", async () => {
+  const notice = "The background worker stopped when OpenScience closed."
+  const report: UserMessage = { ...user, id: "msg_0003" }
+  const reply: AssistantMessage = { ...assistant(6), id: "msg_0004", parentID: report.id, finish: "stop" }
+  const show = (messages: Store["message"][string]) => {
+    const [store] = reactive.createStore<Store>({
+      ...empty(),
+      session_status: { [sessionID]: { type: "idle" } },
+      message: { [sessionID]: messages },
+      part: {
+        [user.id]: [],
+        [assistant(3).id]: [{ id: "prt_a", sessionID, messageID: assistant(3).id, type: "text", text: "Started." }],
+        [report.id]: [
+          {
+            id: "prt_r",
+            sessionID,
+            messageID: report.id,
+            type: "text",
+            synthetic: true,
+            text: '<task id="ses_w" state="error"></task>',
+            metadata: { "openscience.waiting": notice },
+          },
+        ],
+        [reply.id]: [{ id: "prt_b", sessionID, messageID: reply.id, type: "text", text: "Read it." }],
+      },
+    })
+    return mount(() => turn.SessionTurn({ sessionID, messageID: user.id }), store)
+  }
+  const waiting = show([user, assistant(3), report])
+  await ready(() => waiting.textContent?.includes(notice) ?? false)
+  const read = show([user, assistant(3), report, reply])
+  await ready(() => read.textContent?.includes("Read it.") ?? false)
+  expect(read.textContent).not.toContain(notice)
+})
+
 describe("recovered request size", () => {
   const tooLarge: NonNullable<AssistantMessage["error"]> = {
     name: "MessageContextWindowError",

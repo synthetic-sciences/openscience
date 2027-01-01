@@ -15,6 +15,7 @@ afterEach(() => RunPaths.reset())
 /** Answers every request with one line. */
 function provider() {
   let calls = 0
+  const bodies: string[] = []
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({
       id: "chatcmpl-resume",
@@ -27,8 +28,9 @@ function provider() {
   const instance = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch() {
+    async fetch(request) {
       calls++
+      bodies.push(await request.text())
       return new Response(
         chunk({ role: "assistant", content: "Picked the work back up." }, null) +
           chunk({}, "stop") +
@@ -37,7 +39,7 @@ function provider() {
       )
     },
   })
-  return { instance, calls: () => calls }
+  return { instance, calls: () => calls, bodies: () => bodies }
 }
 
 /** A transcript the way a killed process leaves it: the user's prompt, then an
@@ -347,16 +349,17 @@ for (const between of [false, true]) {
 
           expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
 
-          const reply = async () => (await Session.messages({ sessionID: lead.id })).at(-1)!
-          for (let n = 0; n < 200 && fixture.calls() === 0; n++) await Bun.sleep(25)
-          for (let n = 0; n < 200 && !(await reply()).parts.some((part) => part.type === "text"); n++)
-            await Bun.sleep(25)
-          const messages = await Session.messages({ sessionID: lead.id })
-          const report = messages.filter((message) => message.info.role === "user")
+          const users = async () =>
+            (await Session.messages({ sessionID: lead.id })).filter((message) => message.info.role === "user")
+          for (let n = 0; n < 200 && (await users()).length < 2; n++) await Bun.sleep(25)
+          const report = await users()
           expect(report).toHaveLength(2)
           expect(JSON.stringify(report[1].parts)).toContain("will not report")
           expect(JSON.stringify(report[1].parts)).toContain(worker.id)
-          expect(JSON.stringify((await reply()).parts)).toContain("Picked the work back up.")
+          expect(report[1].parts[0].type === "text" && report[1].parts[0].metadata?.["openscience.waiting"]).toContain(
+            "stopped when OpenScience closed",
+          )
+          const messages = await Session.messages({ sessionID: lead.id })
           // The card shows a stop, as it does when the person stops the worker.
           const card = messages.flatMap((message) => message.parts).find((part) => part.type === "tool")
           expect(card?.type === "tool" && card.state.status === "completed" && card.state.metadata).toMatchObject({
@@ -365,11 +368,23 @@ for (const between of [false, true]) {
             stopReason: "cancelled",
           })
 
-          // A later restart says nothing again.
-          const calls = fixture.calls()
+          // It waits for the person: no model call, and a later restart adds nothing.
           await SessionPrompt.resumeInterrupted(now)
-          await Bun.sleep(200)
-          expect(fixture.calls()).toBe(calls)
+          await Bun.sleep(300)
+          expect(fixture.calls()).toBe(0)
+          expect(await users()).toHaveLength(2)
+
+          // The next message of the person gives the report to the agent.
+          await SessionPrompt.prompt({
+            sessionID: lead.id,
+            agent: "research",
+            model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+            delegation: false,
+            parts: [{ type: "text", text: "continue" }],
+          })
+          expect(fixture.bodies().some((body) => body.includes("will not report") && body.includes("continue"))).toBe(
+            true,
+          )
         },
       })
     } finally {

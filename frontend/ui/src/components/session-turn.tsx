@@ -645,6 +645,16 @@ export function SessionTurn(
 
   const lastAssistantMessage = createMemo(() => assistantMessages().at(-1))
 
+  // Reports that no answer follows: the agent reads them with the next message.
+  const waiting = createMemo(() => {
+    const last = assistantMessages().at(-1)
+    return carriers()
+      .filter((message) => !!last && message.id > last.id)
+      .flatMap((message) => data.store.part[message.id] ?? emptyParts)
+      .flatMap((part) => (part.type === "text" ? [part.metadata?.["openscience.waiting"]] : []))
+      .filter((notice) => typeof notice === "string")
+  })
+
   const hasSteps = createMemo(() => {
     if (
       carriers().some((message) =>
@@ -1245,6 +1255,15 @@ export function SessionTurn(
                             </span>
                           </div>
                         </Show>
+                        <For each={waiting()}>
+                          {(notice) => (
+                            <div data-slot="session-turn-stop">
+                              <p data-slot="session-turn-stop-note" role="status">
+                                {notice}
+                              </p>
+                            </div>
+                          )}
+                        </For>
                         <Show when={error()}>
                           {(value) => (
                             <Switch>

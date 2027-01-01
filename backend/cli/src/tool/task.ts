@@ -570,8 +570,11 @@ async function openBackgroundCall(worker: Session.Info) {
   }
 }
 
+const stoppedNotice = (title: string) =>
+  `The background worker “${title}” stopped when OpenScience closed. Its work so far is saved.`
+
 /** Close the card of a background worker that ended with its process. Returns the
- * report for the lead, which was told that one will arrive. */
+ * report for the lead. It waits for the person, who decides if the work goes on. */
 export async function closeLostBackgroundTask(worker: Session.Info) {
   const call = await openBackgroundCall(worker)
   if (!call) return
@@ -580,8 +583,13 @@ export async function closeLostBackgroundTask(worker: Session.Info) {
     ...call.part,
     state: { ...call.state, metadata: { ...call.state.metadata, ...outcome } },
   })
-  return () =>
-    SessionWake.deliver({
+  const newest = async () =>
+    (await Session.messages({ sessionID: worker.id })).findLast((message) => message.info.role === "user")?.info.id
+  const before = await newest()
+  return async () => {
+    // A lead that picked its own turn up can have continued the worker by itself.
+    if ((await newest()) !== before) return
+    await SessionWake.deliver({
       sessionID: call.info.sessionID,
       agent: call.info.agent,
       model: { providerID: call.info.providerID, modelID: call.info.modelID },
@@ -597,7 +605,10 @@ export async function closeLostBackgroundTask(worker: Session.Info) {
         ].join("\n\n"),
       }),
       describe: `background task ${worker.id}`,
+      notice: stoppedNotice(call.state.title),
+      wait: true,
     })
+  }
 }
 
 const JOINED =
@@ -1485,14 +1496,18 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       // parent's turn (whose abort fires when the turn ends); its completion
       // wakes the parent with a synthetic message carrying the same envelope.
       const parentAgent = ctx.agent
-      const wake = (output: string) =>
+      const wake = (result: TaskAttempt.Result) =>
         SessionWake.deliver({
           sessionID: ctx.sessionID,
           agent: parentAgent,
           model: leadModel,
           variant: typeof ctx.extra?.variant === "string" ? ctx.extra.variant : undefined,
-          text: output,
+          text: result.output,
           describe: `background task ${session.id}`,
+          notice:
+            result.metadata.stopReason === "cancelled"
+              ? stoppedNotice(params.description)
+              : `The background worker “${params.description}” has reported. The agent has not read it yet.`,
         })
       // The dispatching call settled long ago with `background: true`; once the
       // worker finishes, the recorded call takes the worker's real outcome and
@@ -1548,7 +1563,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           // A call that joined the worker has already taken the report.
           if (entry.delivered) return
           if (entry.parentStopped) return
-          await SessionPrompt.detached(() => wake(result.output)).catch((error) =>
+          await SessionPrompt.detached(() => wake(result)).catch((error) =>
             log.error("background task completion could not wake the parent", { error }),
           )
         })

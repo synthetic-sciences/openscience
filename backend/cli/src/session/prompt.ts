@@ -422,7 +422,7 @@ export namespace SessionPrompt {
         log.warn("lost background task was not closed", { sessionID: worker.id, error })
       })
       if (!report) continue
-      // A report is a new turn: a lead that picks its own turn up ends that first.
+      // A lead that picks its own turn up ends that first.
       void Promise.resolve(turns.get(worker.parentID!))
         .then(() => detached(report))
         .catch((error) => log.warn("lost background task was not reported", { sessionID: worker.id, error }))
