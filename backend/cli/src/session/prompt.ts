@@ -284,6 +284,14 @@ export namespace SessionPrompt {
   // prompt returned to its caller.
   const completed = Symbol("prompt.completed")
 
+  const stopped = Instance.state(() => new Map<string, number>())
+
+  /** How often this session was stopped, so that work which waits for an
+   * answer can tell a Stop from a turn that ended. */
+  export function stops(sessionID: string) {
+    return stopped().get(sessionID) ?? 0
+  }
+
   async function cancellable<T>(signal: AbortSignal, action: () => Promise<T>) {
     signal.throwIfAborted()
     const cancelled = Promise.withResolvers<never>()
@@ -650,6 +658,7 @@ export namespace SessionPrompt {
     const controller = match?.abort ?? reserved
     if (owner && controller?.signal !== owner) return
     if (reason !== completed) {
+      stopped().set(sessionID, stops(sessionID) + 1)
       cancelBackgroundTasks(sessionID)
       SubagentBudget.cancel(sessionID)
     }
