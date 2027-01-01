@@ -792,10 +792,21 @@ export namespace SessionPrompt {
     return result
   }
 
-  /** Skills whose instructions a completed skill load already put into this
-   * epoch, by exact name. */
-  function loadedSkills(messages: MessageV2.WithParts[]) {
+  /** Skills that a `/skill` of this request must not load, by exact name: those
+   * whose instructions a completed load already put into this epoch, and those
+   * the loop already tried for this request, whatever the result. Without the
+   * second kind a load that fails, is denied, or only repeats an earlier one
+   * would run again on every pass, and the model would never be asked. */
+  function settledSkills(messages: MessageV2.WithParts[], request: string) {
     const names = new Set<string>()
+    for (const message of messages) {
+      if (message.info.role !== "assistant" || message.info.parentID !== request) continue
+      for (const part of message.parts) {
+        if (part.type !== "tool" || part.tool !== SkillTool.id) continue
+        if (part.state.status !== "completed" && part.state.status !== "error") continue
+        if (part.state.metadata?.invoked === true) names.add(part.state.input.name)
+      }
+    }
     for (const message of SessionLoopState.epochMessages(messages)) {
       if (message.info.role !== "assistant") continue
       for (const part of message.parts) {
@@ -829,8 +840,8 @@ export namespace SessionPrompt {
     if (PermissionNext.disabled([SkillTool.id], input.agent.permission).has(SkillTool.id)) return false
     if (!SystemPrompt.slashInvocation(input.request)) return false
     const catalog = (await Skill.catalog(input.agent.permission)).allowed
-    const loaded = loadedSkills(input.messages)
-    const pending = SystemPrompt.invokedSkills(input.request, catalog).filter((name) => !loaded.has(name))
+    const settled = settledSkills(input.messages, input.user.id)
+    const pending = SystemPrompt.invokedSkills(input.request, catalog).filter((name) => !settled.has(name))
     if (!pending.length) return false
     const tool = await SkillTool.init({ agent: input.agent })
     const wrapper = (await Session.updateMessage({
