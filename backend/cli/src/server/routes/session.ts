@@ -689,6 +689,8 @@ export const SessionRoutes = lazy(() =>
         await Session.assertDirectory(sessionID)
         const source = c.req.header("x-openscience-abort-source") === "runner_timeout" ? "runner_timeout" : "user"
         const controller = SessionPrompt.activeController(sessionID)
+        // Its background workers can still run when its own turn has ended.
+        if (!controller) SessionPrompt.cancel(sessionID)
         try {
           const result = await RuntimeEvents.requestCancel({ sessionID, source })
           if (!controller && result.status === "requested") {
