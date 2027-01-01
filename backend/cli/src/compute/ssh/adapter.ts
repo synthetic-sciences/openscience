@@ -12,6 +12,7 @@ import { HostPath } from "../../sandbox/host-path"
 import { RunPaths } from "../../sandbox/run-paths"
 import { Filesystem } from "../../util/filesystem"
 import { ProcessInput } from "@/util/process-input"
+import { tarProgram } from "@/util/tar"
 
 export namespace SshAdapter {
   export type Scheduler = "none" | "slurm" | "pbs"
@@ -1681,7 +1682,10 @@ finally:
         fs.writeFile(path.join(root, "control.py"), CONTROL, { mode: 0o700 }),
         fs.writeFile(path.join(root, "supervisor.py"), SUPERVISOR, { mode: 0o700 }),
       ])
-      const proc = spawn("tar", ["-cf", tar, "-C", root, "."], { env: process.env, stdio: ["ignore", "pipe", "pipe"] })
+      const proc = spawn(tarProgram(), ["-cf", tar, "-C", root, "."], {
+        env: process.env,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
       const result = await collect(proc, { ...options, maxStdoutBytes: 1 })
       if (result.code !== 0) {
         throw new Error(`Could not package SSH inputs: ${result.error || result.stderr || `tar exited ${result.code}`}`)
@@ -1739,7 +1743,7 @@ finally:
   ) {
     const output = options.target ? await fs.open(options.target, "wx", 0o600) : undefined
     try {
-      const proc = spawn("tar", ["-xOf", archive, "--", name], {
+      const proc = spawn(tarProgram(), ["-xOf", archive, "--", name], {
         env: process.env,
         stdio: ["ignore", "pipe", "pipe"],
       })

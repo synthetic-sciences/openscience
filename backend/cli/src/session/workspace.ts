@@ -5,6 +5,7 @@ import { Cleanup } from "@/util/cleanup"
 import { Lock } from "@/util/lock"
 import crypto from "crypto"
 import fs from "fs/promises"
+import { AtomicRename } from "@/util/atomic-rename"
 import path from "path"
 import z from "zod"
 
@@ -210,7 +211,7 @@ export namespace SessionWorkspace {
         () => false,
       )
       if (source && target) throw new Error(`Workspace trash destination already exists: ${destination}`)
-      if (source) await fs.rename(info.scratchRoot, destination)
+      if (source) await AtomicRename.replace(info.scratchRoot, destination)
     }
     const total = destination ? await size(destination) : 0
     return Storage.update<Info>(key(sessionID), (draft) => {

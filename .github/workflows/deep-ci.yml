@@ -142,6 +142,9 @@ jobs:
             runner: macos-latest
             command: >-
               bun test --timeout 15000
+              test/mcp/read-roots.test.ts
+              test/science/kernel/closed-project.test.ts
+              test/session/removal-ack.test.ts
               test/global/data-dir.test.ts
               test/process/darwin-responsibility.test.ts
               test/compute/local-python-runtime.test.ts
@@ -176,6 +179,10 @@ jobs:
               test/process/windows-job.test.ts
               test/process/host-shell-input.test.ts
               test/util/atomic-rename.test.ts
+              test/util/tar.test.ts
+              test/mcp/read-roots.test.ts
+              test/science/kernel/closed-project.test.ts
+              test/session/removal-ack.test.ts
               test/util/lock-coordination.test.ts
               test/util/file-lease.test.ts
               test/compute/local-python-runtime.test.ts
