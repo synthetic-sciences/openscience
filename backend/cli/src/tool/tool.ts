@@ -136,7 +136,9 @@ export namespace Tool {
     return {
       id,
       init: async (initCtx) => {
-        const toolInfo = init instanceof Function ? await init(initCtx) : init
+        // A tool given as an object is shared by every init. Wrap a copy, or each
+        // model step would add one more layer of checks around the last one.
+        const toolInfo = { ...(init instanceof Function ? await init(initCtx) : init) }
         const execute = toolInfo.execute
         toolInfo.execute = async (args, ctx) => {
           const bounded = await SubagentBudget.read(ctx.sessionID)

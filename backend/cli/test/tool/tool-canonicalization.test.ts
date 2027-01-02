@@ -164,3 +164,32 @@ test("Tool.define dedupes against the canonical signature persisted with a raw c
   })
   expect(executions).toBe(1)
 })
+
+test("a tool that each model step sets up again still runs its checks once for a call", async () => {
+  await using tmp = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      let checks = 0
+      const tool = Tool.define("repeated_setup", {
+        description: "repeated setup",
+        parameters: z.object({ value: z.string() }),
+        normalizeInput(args) {
+          checks++
+          return args
+        },
+        async execute(args) {
+          return { title: "", metadata: {}, output: args.value }
+        },
+      })
+      const first = await tool.init()
+      for (let step = 0; step < 5; step++) await tool.init()
+      const last = await tool.init()
+      for (const ready of [first, last]) {
+        checks = 0
+        expect((await ready.execute({ value: "done" }, context())).output).toBe("done")
+        expect(checks).toBe(1)
+      }
+    },
+  })
+})

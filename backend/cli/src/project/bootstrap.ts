@@ -399,6 +399,7 @@ export async function InstanceBootstrap() {
   // long-running instance handling many sessions doesn't accumulate stale breaker state.
   Bus.subscribe(Session.Event.Deleted, async (payload) => {
     SessionCompaction.resetBreaker(payload.properties.info.id)
+    SessionCompaction.forget(payload.properties.info.id)
     const jobs = import("../compute/jobs").then((module) =>
       module.ComputeJobs.cancelSession(payload.properties.info.id),
     )

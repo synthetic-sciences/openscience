@@ -1,13 +1,18 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
+import { tool } from "ai"
+import z from "zod"
+import { Agent } from "../../src/agent/agent"
 import path from "path"
 import { existsSync } from "node:fs"
 import { SessionCompaction } from "../../src/session/compaction"
 import { Config } from "../../src/config/config"
 import { Token } from "../../src/util/token"
+import { InstanceBootstrap } from "../../src/project/bootstrap"
 import { Instance } from "../../src/project/instance"
 import { Log } from "../../src/util/log"
 import { tmpdir } from "../fixture/fixture"
 import { Session } from "../../src/session"
+import { SessionPrompt } from "../../src/session/prompt"
 import type { Provider } from "../../src/provider/provider"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionFilesystem } from "../../src/session/filesystem"
@@ -1957,5 +1962,60 @@ describe("session.compaction.prune protections", () => {
       expect(await compacted()).toEqual([true, true, true, false])
       expect(SessionCompaction.PRUNE_SHARE).toBeCloseTo(1 / 3)
     })
+  })
+})
+
+test("a deleted conversation releases its remembered request", async () => {
+  await using tmp = await tmpdir({ git: true })
+  const forget = spyOn(SessionCompaction, "forget")
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      init: InstanceBootstrap,
+      fn: async () => {
+        const session = await Session.create({})
+        await Session.remove(session.id)
+        expect(forget.mock.calls).toEqual([[session.id]])
+      },
+    })
+  } finally {
+    forget.mockRestore()
+  }
+})
+
+test("a remembered request does not keep the conversation that its tools ran with", async () => {
+  await using tmp = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const agent = (await Agent.get("research"))!
+      const model = { ...createModel({ context: 1000, output: 100 }), api: { id: "test", url: "", npm: "" } }
+      const remember = (index: number) => {
+        const messages = { text: "x".repeat(1000) }
+        // As the prompt loop builds it: the schema's validator holds the tool too.
+        const item = {
+          id: "echo",
+          parameters: z.object({ value: z.string() }),
+          execute: async () => messages.text,
+        }
+        SessionCompaction.remember(`ses_remembered_${index}`, {
+          system: [],
+          tools: {
+            echo: tool({
+              inputSchema: SessionPrompt.toolInputSchema(model, item),
+              execute: item.execute,
+            }),
+          },
+          agent,
+          model: { providerID: "test", id: "test" },
+        })
+        return new WeakRef(messages)
+      }
+      const kept = Array.from({ length: 50 }, (_, index) => remember(index))
+      await Bun.sleep(1)
+      Bun.gc(true)
+      // The collector can miss a few that a register still names.
+      expect(kept.filter((item) => item.deref()).length).toBeLessThan(10)
+    },
   })
 })
