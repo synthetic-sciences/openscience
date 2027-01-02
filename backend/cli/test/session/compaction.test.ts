@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import path from "path"
 import { existsSync } from "node:fs"
 import { SessionCompaction } from "../../src/session/compaction"
 import { Config } from "../../src/config/config"
 import { Token } from "../../src/util/token"
+import { InstanceBootstrap } from "../../src/project/bootstrap"
 import { Instance } from "../../src/project/instance"
 import { Log } from "../../src/util/log"
 import { tmpdir } from "../fixture/fixture"
@@ -1958,4 +1959,22 @@ describe("session.compaction.prune protections", () => {
       expect(SessionCompaction.PRUNE_SHARE).toBeCloseTo(1 / 3)
     })
   })
+})
+
+test("a deleted conversation releases its remembered request", async () => {
+  await using tmp = await tmpdir({ git: true })
+  const forget = spyOn(SessionCompaction, "forget")
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      init: InstanceBootstrap,
+      fn: async () => {
+        const session = await Session.create({})
+        await Session.remove(session.id)
+        expect(forget.mock.calls).toEqual([[session.id]])
+      },
+    })
+  } finally {
+    forget.mockRestore()
+  }
 })
