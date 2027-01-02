@@ -40,7 +40,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - When OpenScience closes while a background worker runs, by a crash or an update restart, the chat now says that the worker stopped. Write "continue" and the agent can go on with its saved work. Before, the chat showed nothing, and after a crash the card of the worker said "Completed".
 - When you change a project to **Ask always**, an answer in one chat no longer closes a question that already waits in another chat.
 - Searches, file reads and edits by the agent no longer become slower the longer OpenScience runs.
-- A deleted chat now gives back the memory that OpenScience kept for it.
+- A deleted chat now gives back the memory that OpenScience kept for it. A chat that you keep uses much less memory after an answer, most of all when it has large files.
 - A local skill folder added in **Customize → Skills** with "For this project" now belongs to the open project. Before, it was saved for the folder where the server started. The project config then holds only its own folders, and they add to the ones you keep with "Always" instead of replacing them. The Skills page also no longer stays empty after you add a folder.
 - Stop while a `/skill` waits for your permission now ends the turn. Before, the chat kept showing "Thinking" and the Stop button until you sent a new message.
 - The approval card for a compute job on this computer now says that the job stops when OpenScience closes.

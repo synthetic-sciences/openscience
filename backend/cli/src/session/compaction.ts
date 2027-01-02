@@ -27,7 +27,7 @@ import { SessionLoopState } from "./loop-state"
 import { resolveAccessRoute, type AccessRoute } from "./access-route"
 import { TokenUsage } from "@synsci/util/token-usage"
 import { NamedError } from "@synsci/util/error"
-import type { Tool as AITool } from "ai"
+import { asSchema, jsonSchema, type Tool as AITool } from "ai"
 
 export namespace SessionCompaction {
   const log = Log.create({ service: "session.compaction" })
@@ -843,8 +843,17 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
 
   const assemblies = Instance.state(() => new Map<string, Assembly>())
 
+  /** The summary offers the tools but cannot call them, so only what the provider
+   * is sent stays. `execute` and the schema's validator hold every message and file
+   * of the conversation. */
   export function remember(sessionID: string, assembly: Assembly) {
-    assemblies().set(sessionID, assembly)
+    const tools = Object.fromEntries(
+      Object.entries(assembly.tools).map(([id, tool]) => [
+        id,
+        { ...tool, execute: undefined, inputSchema: jsonSchema(asSchema(tool.inputSchema).jsonSchema) } as AITool,
+      ]),
+    )
+    assemblies().set(sessionID, { ...assembly, tools })
   }
 
   export function forget(sessionID: string) {
