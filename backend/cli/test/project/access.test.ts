@@ -4,6 +4,7 @@ import { Bus } from "../../src/bus"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
 import { ProjectAccess } from "../../src/project/access"
+import { InstanceBootstrap } from "../../src/project/bootstrap"
 import { ProjectTrust } from "../../src/project/trust"
 import { PermissionNext } from "../../src/permission/next"
 import { Server } from "../../src/server/server"
@@ -150,4 +151,37 @@ test("widening preserves work while a later narrowing refreshes same-turn tool p
   } finally {
     await Config.setSandbox(previous)
   }
+})
+
+test("a stricter mode also holds for the questions that are already open", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    init: InstanceBootstrap,
+    fn: async () => {
+      const { root } = await ProjectAccess.update(Instance.project, { mode: "approve", root: tmp.path })
+      const ask = (id: string, sessionID: string) =>
+        PermissionNext.ask({
+          id,
+          sessionID,
+          permission: "codesearch",
+          patterns: ["same"],
+          metadata: {},
+          always: ["same"],
+          ruleset: [{ permission: "codesearch", pattern: "*", action: "ask" }],
+          mode: "approve",
+        })
+      const open = async () => (await PermissionNext.list()).map((request) => request.id)
+
+      const first = ask("permission_stricter_1", "session_stricter_1")
+      const second = ask("permission_stricter_2", "session_stricter_2")
+      expect(await open()).toEqual(["permission_stricter_1", "permission_stricter_2"])
+      await ProjectAccess.update(Instance.project, { mode: "ask", root })
+      await PermissionNext.reply({ requestID: "permission_stricter_1", reply: "project" })
+      await first
+      expect(await open()).toEqual(["permission_stricter_2"])
+      await PermissionNext.reply({ requestID: "permission_stricter_2", reply: "once" })
+      await second
+    },
+  })
 })

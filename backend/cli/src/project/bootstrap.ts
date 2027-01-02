@@ -468,6 +468,7 @@ export async function InstanceBootstrap() {
       }).catch((error) => Log.Default.error("failed to reconsider pending approvals", { error }))
       return
     }
+    await PermissionNext.narrow(payload.properties.status.mode)
     const jobs = import("../compute/jobs").then((module) => module.ComputeJobs.cancelProject(Instance.project.id))
     const biology = BiologyKernelLifecycle.releaseProject(Instance.project.id)
     await Promise.all([

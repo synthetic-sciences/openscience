@@ -554,7 +554,7 @@ export function backgroundTasks() {
 }
 
 /** The call in the lead's transcript that started this worker in the background and
- * has no outcome yet. */
+ * has no outcome yet, or one that the lead has not been told. */
 async function openBackgroundCall(worker: Session.Info) {
   if (!worker.parentID) return
   const messages = await Session.messages({ sessionID: worker.parentID })
@@ -563,7 +563,7 @@ async function openBackgroundCall(worker: Session.Info) {
       if (part.type !== "tool" || part.state.status !== "completed") continue
       const metadata = part.state.metadata
       if (metadata.background !== true || metadata.jobId !== worker.id) continue
-      if (metadata.outcome === undefined && message.info.role === "assistant")
+      if ((metadata.outcome === undefined || metadata.reportOwed === true) && message.info.role === "assistant")
         return { info: message.info, part, state: part.state }
       return
     }
@@ -579,16 +579,20 @@ export async function closeLostBackgroundTask(worker: Session.Info) {
   const call = await openBackgroundCall(worker)
   if (!call) return
   const outcome = classifyTaskOutcome({ error: new MessageV2.AbortedError({ message: "" }).toObject() })
-  await Session.updatePart({
-    ...call.part,
-    state: { ...call.state, metadata: { ...call.state.metadata, ...outcome } },
-  })
+  // The report can wait for the lead's own turn. Until it is saved, the card keeps that
+  // it is owed, so that another crash does not lose it.
+  const close = (reportOwed?: true) =>
+    Session.updatePart({
+      ...call.part,
+      state: { ...call.state, metadata: { ...call.state.metadata, ...outcome, reportOwed } },
+    })
+  await close(true)
   const newest = async () =>
     (await Session.messages({ sessionID: worker.id })).findLast((message) => message.info.role === "user")?.info.id
   const before = await newest()
   return async () => {
     // A lead that picked its own turn up can have continued the worker by itself.
-    if ((await newest()) !== before) return
+    if ((await newest()) !== before) return void (await close())
     await SessionWake.deliver({
       sessionID: call.info.sessionID,
       agent: call.info.agent,
@@ -608,6 +612,7 @@ export async function closeLostBackgroundTask(worker: Session.Info) {
       notice: stoppedNotice(call.state.title),
       wait: true,
     })
+    await close()
   }
 }
 

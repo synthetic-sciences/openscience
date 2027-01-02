@@ -679,6 +679,12 @@ export namespace PermissionNext {
     }
   }
 
+  /** Hold this project's pending requests to a stricter action mode, so that an
+   * answer to one of them does not settle another that the mode asks by itself. */
+  export async function narrow(mode: ProjectAccess.Mode) {
+    for (const pending of Object.values((await state()).pending)) pending.mode &&= mode
+  }
+
   /**
    * Re-evaluate this project's pending requests under a widened action mode.
    * A card raised under Ask risky otherwise stays on screen after the user
