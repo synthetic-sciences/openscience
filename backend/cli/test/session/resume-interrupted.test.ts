@@ -7,6 +7,7 @@ import { Instance } from "../../src/project/instance"
 import { RunPaths } from "../../src/sandbox/run-paths"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
+import { closeLostBackgroundTask } from "../../src/tool/task"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
 
@@ -432,6 +433,46 @@ test("two lost workers report in the order in which they started", async () => {
         expect(saved).toHaveLength(2)
         expect(saved[0]).toContain(worker.id)
         expect(saved[1]).toContain(second.id)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("a second crash before the report is saved does not lose it", async () => {
+  const fixture = provider()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const now = Date.now()
+        const { lead, worker } = await leadWithBackgroundWorker(tmp.path, now - 60_000)
+        await interruptedTurn(worker.id, tmp.path, worker.id, now - 50_000)
+        const answer = (await Session.messages({ sessionID: worker.id })).at(-1)!.info
+        if (answer.role !== "assistant") throw new Error()
+        // The first restart closed the worker's answer and its card. The report waited
+        // for the chat's own turn, and the process died before that ended.
+        await Session.updateMessage({ ...answer, finish: "stop", time: { ...answer.time, completed: now } })
+        await deadLease(lead.projectID, worker.id)
+        expect(await closeLostBackgroundTask(worker)).toBeDefined()
+
+        const reports = async () =>
+          (await Session.messages({ sessionID: lead.id })).filter((message) =>
+            JSON.stringify(message.parts).includes("will not report"),
+          ).length
+        await SessionPrompt.resumeInterrupted(now)
+        for (let n = 0; n < 200 && !(await reports()); n++) await Bun.sleep(25)
+        expect(await reports()).toBe(1)
+
+        // Saved once, it does not come again.
+        await Bun.sleep(100)
+        await SessionPrompt.resumeInterrupted(now)
+        await Bun.sleep(300)
+        expect(await reports()).toBe(1)
+        expect(fixture.calls()).toBe(0)
       },
     })
   } finally {

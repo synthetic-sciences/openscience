@@ -81,15 +81,16 @@ describe("the agent's git identity", () => {
         const change = await run('git config --global user.name Bot; echo x > "$GIT_CONFIG_GLOBAL"', tmp.path)
         expect(change.metadata.exit).not.toBe(0)
         expect(fs.readFileSync(GitIdentity.file(), "utf8")).toBe(before)
-        // Tracking a remote branch would need the read-only config.
+        // Tracking a remote branch would need the read-only config. Newer Git says "unwritable".
+        const refused = /could not write config|config unwritable/
         await $`git update-ref refs/remotes/origin/main HEAD`.cwd(tmp.path)
         await $`git config remote.origin.url /nowhere`.cwd(tmp.path)
         await $`git config remote.origin.fetch ${"+refs/heads/*:refs/remotes/origin/*"}`.cwd(tmp.path)
         const tree = await run("git worktree add -q .worktrees/x -b x origin/main", tmp.path)
         expect(tree.metadata.exit).toBe(0)
-        expect(tree.output).not.toContain("could not write config")
+        expect(tree.output).not.toMatch(refused)
         const tracking = await run("git -c branch.autoSetupMerge=true branch y origin/main", tmp.path)
-        expect(tracking.output).toContain("could not write config")
+        expect(tracking.output).toMatch(refused)
         // The project's own choice wins.
         await $`git config user.name Project`.cwd(tmp.path)
         expect((await run(`git commit -q --allow-empty -m two && ${author}`, tmp.path)).output).toContain("Project <")
