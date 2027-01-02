@@ -4,7 +4,7 @@
   "description": "AI-powered CLI for ML research and development workflows",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "setup": "bun run tooling/repo/setup.ts",
     "dev": "bun --no-env-file run --cwd backend/cli --conditions=browser src/index.ts",

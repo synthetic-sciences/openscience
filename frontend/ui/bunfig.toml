@@ -1,2 +1,6 @@
+# Vite compiles the Solid components. A test that only imports a .tsx file must not make
+# Bun ask solid-js for a JSX runtime, which it does not have.
+jsx = "react"
+
 [test]
 preload = ["./jsdom.ts"]
