@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Global } from "../../src/global"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { RunPaths } from "../../src/sandbox/run-paths"
@@ -12,6 +15,7 @@ afterEach(() => RunPaths.reset())
 /** Answers every request with one line. */
 function provider() {
   let calls = 0
+  const bodies: string[] = []
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({
       id: "chatcmpl-resume",
@@ -24,8 +28,9 @@ function provider() {
   const instance = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch() {
+    async fetch(request) {
       calls++
+      bodies.push(await request.text())
       return new Response(
         chunk({ role: "assistant", content: "Picked the work back up." }, null) +
           chunk({}, "stop") +
@@ -34,7 +39,7 @@ function provider() {
       )
     },
   })
-  return { instance, calls: () => calls }
+  return { instance, calls: () => calls, bodies: () => bodies }
 }
 
 /** A transcript the way a killed process leaves it: the user's prompt, then an
@@ -284,6 +289,149 @@ test("a run with sandbox paths leaves an interrupted session for a normal proces
         const deadline = Date.now() + 10_000
         while (fixture.calls() === 0 && Date.now() < deadline) await Bun.sleep(50)
         expect(fixture.calls()).toBeGreaterThan(0)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+/** A chat whose turn ended after it started a worker in the background. */
+async function leadWithBackgroundWorker(directory: string, at: number) {
+  const lead = await Session.create({ workspace: "project" })
+  const worker = await Session.create({ parentID: lead.id, title: "Review churn evaluation (@ml subagent)" })
+  const turn = await interruptedTurn(lead.id, directory, worker.id, at)
+  const message = (await Session.messages({ sessionID: lead.id })).at(-1)!
+  const call = message.parts.find((part) => part.type === "tool")!
+  if (message.info.role !== "assistant" || call.type !== "tool" || call.state.status !== "running") throw new Error()
+  await Session.updatePart({
+    ...call,
+    state: {
+      status: "completed",
+      input: call.state.input,
+      title: "Review churn evaluation",
+      output: "The task is working in the background.",
+      time: { start: at + 2, end: at + 3 },
+      metadata: { sessionId: worker.id, background: true, jobId: worker.id },
+    },
+  })
+  await Session.updateMessage({ ...message.info, finish: "stop", time: { ...message.info.time, completed: at + 4 } })
+  return { lead, worker, turn }
+}
+
+/** The lease of a session's loop, held by a process that is gone. */
+async function deadLease(projectID: string, sessionID: string) {
+  const file = SessionPrompt.loopLeasePath(projectID, sessionID)
+  expect(file.startsWith(Global.Path.data)).toBe(true)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const gone = Bun.spawnSync(["true"]).pid
+  await fs.writeFile(file, JSON.stringify({ pid: gone, token: crypto.randomUUID(), created: Date.now() }))
+}
+
+for (const between of [false, true]) {
+  test(`a restart tells the chat that its background worker stopped ${between ? "between two steps" : "in an answer"}`, async () => {
+    const fixture = provider()
+    try {
+      await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+      await Instance.provide({
+        directory: tmp.path,
+        init: trustProject,
+        fn: async () => {
+          const now = Date.now()
+          const { lead, worker } = await leadWithBackgroundWorker(tmp.path, now - 60_000)
+          await interruptedTurn(worker.id, tmp.path, worker.id, now - 50_000)
+          if (between) {
+            const step = (await Session.messages({ sessionID: worker.id })).at(-1)!.info
+            if (step.role !== "assistant") throw new Error()
+            await Session.updateMessage({ ...step, finish: "tool-calls", time: { ...step.time, completed: now } })
+            await deadLease(lead.projectID, worker.id)
+          }
+
+          expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+
+          const users = async () =>
+            (await Session.messages({ sessionID: lead.id })).filter((message) => message.info.role === "user")
+          for (let n = 0; n < 200 && (await users()).length < 2; n++) await Bun.sleep(25)
+          const report = await users()
+          expect(report).toHaveLength(2)
+          expect(JSON.stringify(report[1].parts)).toContain("will not report")
+          expect(JSON.stringify(report[1].parts)).toContain(worker.id)
+          // The message has a second, empty text part: the chat shows one line.
+          const notices = report[1].parts.flatMap((part) =>
+            part.type === "text" && part.metadata?.["openscience.waiting"]
+              ? [part.metadata["openscience.waiting"]]
+              : [],
+          )
+          expect(notices).toHaveLength(1)
+          expect(notices[0]).toContain("stopped when OpenScience closed")
+          const messages = await Session.messages({ sessionID: lead.id })
+          // The card shows a stop, as it does when the person stops the worker.
+          const card = messages.flatMap((message) => message.parts).find((part) => part.type === "tool")
+          expect(card?.type === "tool" && card.state.status === "completed" && card.state.metadata).toMatchObject({
+            background: true,
+            outcome: "partial",
+            stopReason: "cancelled",
+          })
+
+          // It waits for the person: no model call, and a later restart adds nothing.
+          // Not even after a second crash, with a dead turn of the chat on record.
+          await deadLease(lead.projectID, lead.id)
+          await SessionPrompt.resumeInterrupted(now)
+          await Bun.sleep(300)
+          expect(fixture.calls()).toBe(0)
+          expect(await users()).toHaveLength(2)
+
+          // The next message of the person gives the report to the agent.
+          await SessionPrompt.prompt({
+            sessionID: lead.id,
+            agent: "research",
+            model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+            delegation: false,
+            parts: [{ type: "text", text: "continue" }],
+          })
+          expect(fixture.bodies().some((body) => body.includes("will not report") && body.includes("continue"))).toBe(
+            true,
+          )
+        },
+      })
+    } finally {
+      fixture.instance.stop(true)
+    }
+  })
+}
+
+test("two lost workers report in the order in which they started", async () => {
+  const fixture = provider()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const now = Date.now()
+        const { lead, worker } = await leadWithBackgroundWorker(tmp.path, now - 60_000)
+        const second = await Session.create({ parentID: lead.id, title: "Second worker (@ml subagent)" })
+        const call = (await Session.messages({ sessionID: lead.id }))
+          .flatMap((message) => message.parts)
+          .find((part) => part.type === "tool")
+        if (call?.type !== "tool" || call.state.status !== "completed") throw new Error()
+        await Session.updatePart({
+          ...call,
+          id: Identifier.ascending("part"),
+          callID: "call_second",
+          state: { ...call.state, metadata: { sessionId: second.id, background: true, jobId: second.id } },
+        })
+        await interruptedTurn(worker.id, tmp.path, worker.id, now - 50_000)
+        await interruptedTurn(second.id, tmp.path, second.id, now - 40_000)
+
+        await SessionPrompt.resumeInterrupted(now)
+        const reports = async () =>
+          (await Session.messages({ sessionID: lead.id })).slice(2).map((message) => JSON.stringify(message.parts))
+        for (let n = 0; n < 200 && (await reports()).length < 2; n++) await Bun.sleep(25)
+        const saved = await reports()
+        expect(saved).toHaveLength(2)
+        expect(saved[0]).toContain(worker.id)
+        expect(saved[1]).toContain(second.id)
       },
     })
   } finally {

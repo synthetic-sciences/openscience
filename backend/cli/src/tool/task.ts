@@ -553,6 +553,64 @@ export function backgroundTasks() {
   return background.size
 }
 
+/** The call in the lead's transcript that started this worker in the background and
+ * has no outcome yet. */
+async function openBackgroundCall(worker: Session.Info) {
+  if (!worker.parentID) return
+  const messages = await Session.messages({ sessionID: worker.parentID })
+  for (const message of messages.toReversed()) {
+    for (const part of message.parts) {
+      if (part.type !== "tool" || part.state.status !== "completed") continue
+      const metadata = part.state.metadata
+      if (metadata.background !== true || metadata.jobId !== worker.id) continue
+      if (metadata.outcome === undefined && message.info.role === "assistant")
+        return { info: message.info, part, state: part.state }
+      return
+    }
+  }
+}
+
+const stoppedNotice = (title: string) =>
+  `The background worker “${title}” stopped when OpenScience closed. Its work so far is saved.`
+
+/** Close the card of a background worker that ended with its process. Returns the
+ * report for the lead. It waits for the person, who decides if the work goes on. */
+export async function closeLostBackgroundTask(worker: Session.Info) {
+  const call = await openBackgroundCall(worker)
+  if (!call) return
+  const outcome = classifyTaskOutcome({ error: new MessageV2.AbortedError({ message: "" }).toObject() })
+  await Session.updatePart({
+    ...call.part,
+    state: { ...call.state, metadata: { ...call.state.metadata, ...outcome } },
+  })
+  const newest = async () =>
+    (await Session.messages({ sessionID: worker.id })).findLast((message) => message.info.role === "user")?.info.id
+  const before = await newest()
+  return async () => {
+    // A lead that picked its own turn up can have continued the worker by itself.
+    if ((await newest()) !== before) return
+    await SessionWake.deliver({
+      sessionID: call.info.sessionID,
+      agent: call.info.agent,
+      model: { providerID: call.info.providerID, modelID: call.info.modelID },
+      text: renderTaskOutput({
+        sessionID: worker.id,
+        state: "error",
+        summary: `Background task stopped: ${call.state.title}`,
+        text: [
+          SubagentResult.describe(outcome.outcome, outcome.stopReason),
+          "OpenScience stopped while this worker was running. The worker did not finish and will not report.",
+          "Its work so far is saved. Continue this task_id if the result is still needed, or finish the work yourself.",
+          `task_id: ${worker.id}`,
+        ].join("\n\n"),
+      }),
+      describe: `background task ${worker.id}`,
+      notice: stoppedNotice(call.state.title),
+      wait: true,
+    })
+  }
+}
+
 const JOINED =
   "Waited for this background worker to finish; its report follows. The new brief was not sent to it: resume with this task_id if a follow-up is still needed."
 
@@ -1438,14 +1496,18 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       // parent's turn (whose abort fires when the turn ends); its completion
       // wakes the parent with a synthetic message carrying the same envelope.
       const parentAgent = ctx.agent
-      const wake = (output: string) =>
+      const wake = (result: TaskAttempt.Result) =>
         SessionWake.deliver({
           sessionID: ctx.sessionID,
           agent: parentAgent,
           model: leadModel,
           variant: typeof ctx.extra?.variant === "string" ? ctx.extra.variant : undefined,
-          text: output,
+          text: result.output,
           describe: `background task ${session.id}`,
+          notice:
+            result.metadata.stopReason === "cancelled"
+              ? stoppedNotice(params.description)
+              : `The background worker “${params.description}” has reported. The agent has not read it yet.`,
         })
       // The dispatching call settled long ago with `background: true`; once the
       // worker finishes, the recorded call takes the worker's real outcome and
@@ -1501,7 +1563,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           // A call that joined the worker has already taken the report.
           if (entry.delivered) return
           if (entry.parentStopped) return
-          await SessionPrompt.detached(() => wake(result.output)).catch((error) =>
+          await SessionPrompt.detached(() => wake(result)).catch((error) =>
             log.error("background task completion could not wake the parent", { error }),
           )
         })

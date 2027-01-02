@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { HarnessState } from "../../src/harness/state"
 import { Instance } from "../../src/project/instance"
+import { UpdateQuiescence } from "../../src/process/update-quiescence"
 import { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
@@ -111,5 +112,33 @@ test("a worker's report is answered when the turn ends by itself", async () => {
     release()
     await Promise.all([turn, delivered.done])
     expect(requests()).toBe(2)
+  })
+})
+
+test("a report that no turn can answer waits for the person, and the chat says so", async () => {
+  await report(async ({ sessionID, requests, release, turn }) => {
+    release()
+    await turn
+    // An update restart closes the app to new turns.
+    const open = UpdateQuiescence.begin()
+    await SessionWake.deliver({ sessionID, agent: "research", model, text: "The worker stopped.", describe: "worker" })
+    open()
+    expect(requests()).toBe(1)
+    // The message also has an empty text part, in no fixed order.
+    const parts = (await Session.messages({ sessionID })).at(-1)!.parts
+    const notices = parts.flatMap((part) =>
+      part.type === "text" ? (part.metadata?.["openscience.waiting"] ?? []) : [],
+    )
+    expect(notices).toEqual([expect.stringContaining("has not read")])
+  })
+})
+
+test("a Stop just before the answer to a report starts also prevents it", async () => {
+  await report(async ({ sessionID, requests, release, turn }) => {
+    release()
+    await turn
+    using _ = SessionPrompt.testing({ beforeLoopAdmission: async () => SessionPrompt.cancel(sessionID) })
+    await SessionWake.deliver({ sessionID, agent: "research", model, text: "The worker finished.", describe: "worker" })
+    expect(requests()).toBe(1)
   })
 })

@@ -208,3 +208,5 @@ Other frontmatter options: `model` (`provider/model-id`; Task workers follow the
 Custom definitions change the agent's instructions and permitted actions. Test a new profile on a small task before relying on it.
 
 If only a background worker is cancelled, the lead receives its saved partial result and cancellation reason. Stopping the lead also stops its background workers and does not restart the lead to deliver those reports. Final usage can arrive after a stop; accounting updates preserve the original stop reason.
+
+If OpenScience closes while a background worker runs, by a crash or a restart for an update, the chat says that the worker stopped. Its work so far is saved. The lead does not continue it by itself: write "continue", or any other message, and the lead receives the report and can go on with the worker.

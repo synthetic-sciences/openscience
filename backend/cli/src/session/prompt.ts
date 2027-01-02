@@ -49,7 +49,7 @@ import { NamedError } from "@synsci/util/error"
 import { fn } from "@synsci/util/fn"
 import { SessionProcessor } from "./processor"
 import { interruptionReceipt } from "./tool-outcome"
-import { cancelBackgroundTasks, normalizeTaskAttemptInput, TaskTool } from "@/tool/task"
+import { cancelBackgroundTasks, closeLostBackgroundTask, normalizeTaskAttemptInput, TaskTool } from "@/tool/task"
 import { SkillTool } from "@/tool/skill"
 import { Skill } from "@/skill"
 import { Tool } from "@/tool/tool"
@@ -83,6 +83,7 @@ import { SessionTraceStore } from "./trace-store"
 import { SessionLoopState } from "./loop-state"
 import { RunPaths } from "@/sandbox/run-paths"
 import { SessionRestart } from "./restart"
+import { SessionWake } from "./wake"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
 import { TaskAttempt } from "@/tool/task-attempt"
@@ -212,6 +213,10 @@ export namespace SessionPrompt {
   export function activeCount() {
     return processActive.size
   }
+
+  /** Turns that have not returned yet. A pause gives the session up at once, but
+   * its turn still writes what it leaves behind. */
+  const unreturned = new Set<AbortSignal>()
 
   const state = Instance.state(
     () => {
@@ -355,11 +360,14 @@ export namespace SessionPrompt {
   /**
    * Sessions the previous process left mid-turn: a lead that was working
    * when the server restarted picks its loop back up, a worker whose lead is
-   * gone is closed with the reason. Nothing here spends on a session that
+   * gone is closed with the reason, and the lead of a background worker hears
+   * that it stopped. Nothing here spends on a session that
    * has been quiet longer than the window. Runs once per project at warmup.
    */
   export async function resumeInterrupted(now = Date.now()) {
     const resumed: string[] = []
+    const turns = new Map<string, Promise<unknown>>()
+    const lost: Session.Info[] = []
     // Another session must not work with the extra folders and hosts of this run. Nothing
     // is closed, so a process without them still picks it up.
     if (RunPaths.flagged()) return resumed
@@ -382,7 +390,14 @@ export namespace SessionPrompt {
         // for the next one, or a finished answer for its final checks. Only a turn
         // that its process left behind starts it: after Stop or a failure it stays.
         const newest = messages.at(-1)?.info
-        if (session.parentID || !newest) continue
+        if (session.parentID) {
+          // Between two steps a worker has nothing open to close.
+          if (await FileLease.leftover(loopLeasePath(session.projectID, session.id))) lost.push(session)
+          continue
+        }
+        if (!newest) continue
+        // The person decides when the agent reads this report.
+        if (SessionWake.waits(messages.at(-1)!)) continue
         if (newest.role === "assistant") {
           if (!newest.finish || newest.error || shellCommand(messages, newest)) continue
           // The journal keeps the dead run open until the next run, so only the
@@ -399,13 +414,27 @@ export namespace SessionPrompt {
           }).toObject(),
           time: { ...last.time, completed: now },
         })
+        lost.push(session)
         continue
       }
       log.info("resuming a session the previous process left mid-turn", { sessionID: session.id })
       resumed.push(session.id)
-      detached(() => loop(session.id)).catch((error) =>
+      const turn = detached(() => loop(session.id)).catch((error) =>
         log.warn("interrupted session did not resume", { sessionID: session.id, error }),
       )
+      turns.set(session.id, turn)
+    }
+    // The list has the newest session first; the chat hears of the oldest worker first.
+    for (const worker of lost.toReversed()) {
+      const report = await closeLostBackgroundTask(worker).catch((error) => {
+        log.warn("lost background task was not closed", { sessionID: worker.id, error })
+      })
+      if (!report) continue
+      // A lead that picks its own turn up ends that first. Its reports come one by one.
+      const told = Promise.resolve(turns.get(worker.parentID!))
+        .then(() => detached(report))
+        .catch((error) => log.warn("lost background task was not reported", { sessionID: worker.id, error }))
+      turns.set(worker.parentID!, told)
     }
     return resumed
   }
@@ -434,7 +463,7 @@ export namespace SessionPrompt {
   /** Continue the turns that pauseForRestart stopped, because no restart follows. */
   export async function resumePaused() {
     // A tool can need a moment to stop, and its turn cannot continue before.
-    for (let n = 0; n < 600 && activeCount(); n++) await Bun.sleep(100)
+    for (let n = 0; n < 600 && (activeCount() || unreturned.size); n++) await Bun.sleep(100)
     await Instance.each(() => resumeInterrupted())
   }
 
@@ -1737,16 +1766,20 @@ export namespace SessionPrompt {
         assistantMessage.time.completed = Date.now()
         await Session.updateMessage(assistantMessage)
 
-        if (task.command) {
+        // After Stop the person decides what comes next. A pause for an update goes on.
+        const stopped = abort.aborted && !SessionRestart.interruption(abort.reason)
+        if (task.command && !stopped) {
           // Add synthetic user message to prevent certain reasoning models from erroring
           // If we create assistant messages w/ out user ones following mid loop thinking signatures
           // will be missing and it can cause errors for models like gemini for example
-          await enqueue({
+          const next = await enqueue({
             user: lastUser,
             kind: "task",
             epoch: turn,
             text: "Summarize the task tool output above and continue with your task.",
           })
+          // The turn ends here for the update, and its answer comes after the restart.
+          if (abort.aborted) await reserveAnswer(sessionID, next.id)
         }
 
         continue
@@ -2459,9 +2492,17 @@ export namespace SessionPrompt {
 
   export const loop = fn(Identifier.schema("session"), (sessionID) => own(sessionID))
 
+  /** Run the loop, but not if the person stopped the session since `count` was read. */
+  export const loopUnlessStopped = (sessionID: string, count: number) => own(sessionID, undefined, undefined, count)
+
   /** Run the session's loop, or wait for the one that runs. `messageID` is the
    * message the caller wants answered. */
-  async function own(sessionID: string, messageID?: string, running?: AbortSignal): Promise<MessageV2.WithParts> {
+  async function own(
+    sessionID: string,
+    messageID?: string,
+    running?: AbortSignal,
+    count?: number,
+  ): Promise<MessageV2.WithParts> {
     assertPreparing(sessionID)
     const session = await Session.get(sessionID)
     Session.assertRunPaths(session)
@@ -2470,6 +2511,7 @@ export namespace SessionPrompt {
       assertPreparing(sessionID)
       // Stop ended the turn that this message was sent to: it does not start.
       if (running?.aborted && running.reason !== completed) running.throwIfAborted()
+      if (count !== undefined && stops(sessionID) !== count) throw new DOMException("Stopped", "AbortError")
       const release = UpdateQuiescence.enter()
       try {
         const abort = start(sessionID)
@@ -2492,7 +2534,11 @@ export namespace SessionPrompt {
   /** Answer the session's messages under the controller that already owns it,
    * then give the session up. */
   async function turn(sessionID: string, abort: AbortSignal): Promise<MessageV2.WithParts> {
-    using _ = defer(() => cancel(sessionID, abort, completed))
+    unreturned.add(abort)
+    using _ = defer(() => {
+      unreturned.delete(abort)
+      cancel(sessionID, abort, completed)
+    })
     const session = await Session.get(sessionID)
 
     const run = async () => {

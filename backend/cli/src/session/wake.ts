@@ -21,6 +21,17 @@ export namespace SessionWake {
     return { "openscience.wake": { source, label } }
   }
 
+  /** Part metadata with the line that the chat shows under its last answer, for a
+   * report that stays unread until the person writes again. */
+  function waiting(notice: string) {
+    return { "openscience.waiting": notice }
+  }
+
+  /** Whether a message is a report that waits for the person. */
+  export function waits(message: MessageV2.WithParts) {
+    return message.parts.some((part) => part.type === "text" && !!part.metadata?.["openscience.waiting"])
+  }
+
   /** The settings of the turn a wake continues. A report is not a new request,
    * so it carries the newest user message's effort, delegation settings
    * (autonomy, worker model), tools and system context. Left off, the loop
@@ -61,7 +72,7 @@ export namespace SessionWake {
   ) {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (SessionPrompt.stops(input.sessionID) !== stops) return false
-      await SessionPrompt.loop(input.sessionID).catch(() => undefined)
+      await SessionPrompt.loopUnlessStopped(input.sessionID, stops).catch(() => undefined)
       const messages = await Session.messages({ sessionID: input.sessionID })
       if (answered(messages, input.messageID)) return true
     }
@@ -70,7 +81,8 @@ export namespace SessionWake {
 
   /** Write the message, then make sure a loop answers it: a wake that lands as
    * the session's turn is ending can slip past that loop's final read, so run
-   * the loop again until the message has a reply. */
+   * the loop again until the message has a reply. With `wait`, or when no turn
+   * can start, the report stays for the person's next message. */
   export async function deliver(input: {
     sessionID: string
     agent: string
@@ -80,9 +92,18 @@ export namespace SessionWake {
     describe: string
     source?: Source
     label?: string
+    /** What the chat tells the person about a report that waits. */
+    notice?: string
+    wait?: boolean
   }) {
     const stops = SessionPrompt.stops(input.sessionID)
     const settings = await inherited(input.sessionID)
+    const notice =
+      input.notice ?? `${input.label ?? "A report from background work has arrived"}. The agent has not read it yet.`
+    const metadata = {
+      ...(input.source ? marker(input.source, input.label ?? input.describe) : {}),
+      ...(input.wait ? waiting(notice) : {}),
+    }
     const message = await SessionPrompt.prompt({
       sessionID: input.sessionID,
       agent: input.agent,
@@ -95,11 +116,17 @@ export namespace SessionWake {
           type: "text",
           synthetic: true,
           text: input.text,
-          ...(input.source ? { metadata: marker(input.source, input.label ?? input.describe) } : {}),
+          ...(Object.keys(metadata).length ? { metadata } : {}),
         },
       ],
     })
+    if (input.wait) return
     if (await answer({ sessionID: input.sessionID, messageID: message.info.id }, stops)) return
+    // The person stopped the chat, and knows that it waits.
+    if (SessionPrompt.stops(input.sessionID) !== stops) return
+    // The message also has an empty text part of its own.
+    const part = message.parts.find((part) => part.type === "text" && part.text === input.text)
+    if (part?.type === "text") await Session.updatePart({ ...part, metadata: { ...part.metadata, ...waiting(notice) } })
     log.warn("a detached completion was recorded but the session did not answer it", {
       sessionID: input.sessionID,
       what: input.describe,
